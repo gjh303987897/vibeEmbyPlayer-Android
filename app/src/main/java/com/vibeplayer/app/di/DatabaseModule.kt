@@ -29,8 +29,11 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): VibePlayerDatabase =
         Room.databaseBuilder(context, VibePlayerDatabase::class.java, "vibeplayer.db")
-            .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3, Migrations.MIGRATION_3_4)
+            .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3, Migrations.MIGRATION_3_4, Migrations.MIGRATION_4_5)
             .build()
+
+    @Provides
+    fun provideWebDavPreviewDao(db: VibePlayerDatabase) = db.webDavPreviewDao()
 
     @Provides
     fun providePlaybackHistoryDao(db: VibePlayerDatabase): PlaybackHistoryDao = db.playbackHistoryDao()

@@ -18,6 +18,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -51,6 +54,32 @@ class EncryptedHlsServer(
     private var executor: ExecutorService? = null
     private val openConnections = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     private val requests = mutableMapOf<Socket, Job>()
+    // Keep room for the speculative ciphertext, decoder, and the rest of the app.
+    private val segmentBudget = Runtime.getRuntime().maxMemory() / 4 * 3
+    private val reservedBytes = MutableStateFlow(0L)
+    private val segments = document.segments.associateBy { it.path }
+    private val reads = (source as? IndexedTarHlsSource)?.takeIf { it.networkBytesReceived != null }
+        ?.let { SegmentReads(it, it::memberSize) }
+    private val successors = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    init {
+        if (source is IndexedTarHlsSource && reads != null) {
+            rememberPlaylist(rootManifestBytes, source.manifestPath)
+        }
+    }
+
+    /** Called only after playlist validation. TSSL keys may be in lexical order. */
+    private fun rememberPlaylist(bytes: ByteArray, path: String) {
+        if (reads == null) return
+        var previous: String? = null
+        bytes.toString(Charsets.UTF_8).lineSequence().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith('#') }.forEach { line ->
+                val segment = resolvePlaylistUri(line, path)?.takeIf { it in segments }
+                if (segment != null) previous?.let { successors[it] = segment }
+                previous = segment
+            }
+    }
+
     private val accessToken = java.util.UUID.randomUUID().toString()
 
     val baseUrl: String
@@ -156,20 +185,39 @@ class EncryptedHlsServer(
             ) {
                 respond(out, 403, "text/plain", "Verification failed".toByteArray()); return
             }
+            rememberPlaylist(bytes, rel)
             respondVerified(out, "application/vnd.apple.mpegurl", bytes, headOnly, rangeHeader)
             return
         }
         // Encrypted segments.
-        val segment = document.segments.firstOrNull { it.path == rel }
+        val segment = segments[rel]
         if (segment != null) {
-            val encrypted = loadOrNull(rel) ?: return respond404(out)
-            coroutineContext.ensureActive()
-            val plain = try {
-                TsslCrypto.decrypt(segment.key, encrypted)
-            } catch (_: Exception) {
-                respond(out, 500, "text/plain", "Authenticated decryption failed".toByteArray()); return
+            val size = (source as? IndexedTarHlsSource)?.memberSize(rel) ?: 0L
+            // Reserve both ciphertext and plaintext through the last socket write.
+            val required = 2 * size
+            if (required > segmentBudget) {
+                respond(out, 500, "text/plain", "Segment exceeds playback memory budget".toByteArray())
+                return
             }
-            respondVerified(out, "video/mp2t", plain, headOnly, rangeHeader)
+            while (required > 0) {
+                val used = reservedBytes.first { it + required <= segmentBudget }
+                if (reservedBytes.compareAndSet(used, used + required)) break
+            }
+            try {
+                val encrypted = (if (reads != null) reads.load(rel) else loadOrNull(rel)) ?: return respond404(out)
+                coroutineContext.ensureActive()
+                val plain = try {
+                    TsslCrypto.decrypt(segment.key, encrypted)
+                } catch (_: Exception) {
+                    respond(out, 500, "text/plain", "Authenticated decryption failed".toByteArray())
+                    return
+                }
+                coroutineContext.ensureActive()
+                if (!headOnly && reads != null) successors[rel]?.let { reads.prefetch(it) }
+                respondVerified(out, "video/mp2t", plain, headOnly, rangeHeader)
+            } finally {
+                if (required > 0) reservedBytes.update { it - required }
+            }
             return
         }
         // Authenticated auxiliary resources (e.g. subtitles).
@@ -197,6 +245,7 @@ class EncryptedHlsServer(
             runCatching { socket.close() }
             job.cancel()
         }
+        reads?.interrupt()
     }
 
     /**
@@ -226,7 +275,7 @@ class EncryptedHlsServer(
             return
         }
         if (range != null) {
-            respond(out, 206, contentType, body.copyOfRange(range.first.toInt(), range.last.toInt() + 1), headOnly, body.size.toLong(), range)
+            respond(out, 206, contentType, body, headOnly, body.size.toLong(), range)
         } else respond(out, 200, contentType, body, headOnly, body.size.toLong())
     }
 
@@ -239,10 +288,11 @@ class EncryptedHlsServer(
                 404 -> "Not Found"; 405 -> "Method Not Allowed"; 416 -> "Range Not Satisfiable"; 500 -> "Internal Server Error"
                 else -> "OK"
             }
+            val size = range?.let { (it.last - it.first + 1).toInt() } ?: body.size
             val head = buildString {
                 append("HTTP/1.1 $code $reason\r\n")
                 append("Content-Type: $contentType\r\n")
-                append("Content-Length: ${body.size}\r\n")
+                append("Content-Length: $size\r\n")
                 append("Accept-Ranges: bytes\r\n")
                 if (range != null) append("Content-Range: bytes ${range.first}-${range.last}/$totalLength\r\n")
                 else if (code == 416) append("Content-Range: bytes */$totalLength\r\n")
@@ -250,7 +300,7 @@ class EncryptedHlsServer(
                 append("Connection: close\r\n\r\n")
             }
             out.write(head.toByteArray(StandardCharsets.US_ASCII))
-            if (!headOnly) out.write(body)
+            if (!headOnly) out.write(body, range?.first?.toInt() ?: 0, size)
             out.flush()
         } catch (_: Exception) {
         }
@@ -261,6 +311,7 @@ class EncryptedHlsServer(
         runCatching { serverSocket?.close() }
         serverSocket = null
         interruptPendingReads()
+        reads?.close()
         executor?.shutdownNow()
         executor = null
     }

@@ -56,6 +56,30 @@ class WebDavClient @Inject constructor(
     private val clientFactory: OkHttpClientFactory
 ) {
 
+    // Split a TAR member header from its payload without allocating a second
+    // segment-sized buffer. Count bytes even when a seek aborts a partial read.
+    private fun Response.readExactRange(length: Long, prefix: ByteArray?, onBytes: ((Int) -> Unit)?): ByteArray {
+        val body = body ?: throw IOException("Empty range body")
+        val payloadSize = length - (prefix?.size ?: 0)
+        require(payloadSize in 1..Int.MAX_VALUE.toLong())
+        if (body.contentLength() >= 0 && body.contentLength() != length) throw IOException("Wrong range length")
+        val input = body.byteStream()
+        fun fill(bytes: ByteArray) {
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = input.read(bytes, offset, minOf(32 * 1024, bytes.size - offset))
+                if (count < 0) throw IOException("Truncated range body")
+                offset += count
+                onBytes?.invoke(count)
+            }
+        }
+        if (prefix != null) fill(prefix)
+        val payload = ByteArray(payloadSize.toInt())
+        fill(payload)
+        if (input.read() != -1) throw IOException("Oversized range body")
+        return payload
+    }
+
     /** Returns a client tuned for TLS and the server's authentication scheme. */
     private fun clientFor(server: ServerConfig, password: String? = null): OkHttpClient {
         val base = clientFactory.client(server.trustSelfSignedCertificate, server.allowInsecureHttp)
@@ -127,8 +151,7 @@ class WebDavClient @Inject constructor(
                 }
                 val etag = response.header("ETag")?.takeIf { it.isNotBlank() }
                     ?: throw IOException("Remote M3U8SP object has no stable ETag")
-                val bytes = response.body?.bytes() ?: throw IOException("Empty range body")
-                if (bytes.size.toLong() != end + 1) throw IOException("Truncated range body")
+                val bytes = response.readExactRange(end + 1, null, null)
                 WebDavInitialRange(bytes, total, etag)
             }
         }
@@ -203,7 +226,9 @@ class WebDavClient @Inject constructor(
         offset: Long,
         length: Long,
         expectedTotalLength: Long,
-        etag: String
+        etag: String,
+        prefix: ByteArray? = null,
+        onBytes: ((Int) -> Unit)? = null
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
             require(offset >= 0 && length > 0) { "Invalid byte range" }
@@ -211,7 +236,9 @@ class WebDavClient @Inject constructor(
             val request = auth(server, password)
                 .url(resolveUrl(server, path))
                 .header("Range", "bytes=$offset-$end")
-                .header("If-Range", etag)
+                // RFC 9110 forbids a weak validator in If-Range. Still compare
+                // the response ETag, total length and authenticated member digest.
+                .apply { if (!etag.startsWith("W/", true)) header("If-Range", etag) }
                 .header("Accept-Encoding", "identity")
                 .get()
                 .build()
@@ -226,9 +253,7 @@ class WebDavClient @Inject constructor(
                     match.groupValues[3].toLong() != expectedTotalLength
                 ) throw IOException("Content-Range does not match request")
                 if (response.header("ETag") != etag) throw IOException("Remote M3U8SP object changed")
-                val bytes = response.body?.bytes() ?: throw IOException("Empty range body")
-                if (bytes.size.toLong() != length) throw IOException("Truncated range body")
-                bytes
+                response.readExactRange(length, prefix, onBytes)
             }
         }
     }
@@ -433,6 +458,7 @@ class WebDavClient @Inject constructor(
         var size: Long = 0L
         var contentType = ""
         var modified = ""
+        var etag = ""
         var isCollection = false
         var inResponse = false
 
@@ -442,11 +468,12 @@ class WebDavClient @Inject constructor(
                 XmlPullParser.START_TAG -> {
                     val tag = parser.name ?: ""
                     when (tag) {
-                        "response" -> { inResponse = true; href = null; name = null; size = 0L; contentType = ""; modified = ""; isCollection = false }
+                        "response" -> { inResponse = true; href = null; name = null; size = 0L; contentType = ""; modified = ""; etag = ""; isCollection = false }
                         "href" -> href = parser.nextText()
                         "displayname" -> name = parser.nextText()
                         "getcontentlength" -> size = parser.nextText()?.toLongOrNull() ?: 0L
                         "getcontenttype" -> contentType = parser.nextText() ?: ""
+                        "getetag" -> etag = parser.nextText().orEmpty().trim()
                         "getlastmodified" -> modified = parser.nextText() ?: ""
                         "collection" -> isCollection = true
                     }
@@ -467,7 +494,8 @@ class WebDavClient @Inject constructor(
                                     isDirectory = isCollection,
                                     size = size,
                                     contentType = contentType,
-                                    modifiedAt = modified
+                                    modifiedAt = modified,
+                                    etag = etag
                                 )
                             }
                         }
@@ -602,6 +630,7 @@ class WebDavClient @Inject constructor(
                 <D:getcontentlength/>
                 <D:getcontenttype/>
                 <D:getlastmodified/>
+                <D:getetag/>
             </D:prop>
             </D:propfind>
         """.trimIndent()

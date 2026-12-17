@@ -82,7 +82,7 @@ internal class WebDavTsslSeekFixture(
                 val response = MockResponse().setResponseCode(206).setHeader("ETag", "synthetic-stable")
                     .setHeader("Content-Range", "bytes $start-$end/${bytes.size}")
                     .setBody(Buffer().write(bytes, start, end - start + 1))
-                if (start.toLong() == slowEntry.dataOffset) {
+                if (start <= slowEntry.dataOffset && end >= slowEntry.dataOffset) {
                     slowRead.countDown()
                     response.throttleBody(maxOf(1, (end - start + 1) / 20).toLong(), 400, TimeUnit.MILLISECONDS)
                 }

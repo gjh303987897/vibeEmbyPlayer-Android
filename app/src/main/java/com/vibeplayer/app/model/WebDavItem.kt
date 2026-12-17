@@ -24,7 +24,8 @@ data class WebDavItem(
      * or unregistered package). The row shows this explicitly instead of going
      * blank, so a failed lookup is never mistaken for a missing field.
      */
-    val metadataUnavailable: Boolean = false
+    val metadataUnavailable: Boolean = false,
+    val etag: String = ""
 ) {
     val isEncryptedHls: Boolean
         get() = !isDirectory &&

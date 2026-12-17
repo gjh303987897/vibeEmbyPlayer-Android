@@ -2,6 +2,10 @@ package com.vibeplayer.app.player.hls
 
 import com.vibeplayer.app.domain.tssl.TsslCrypto
 import com.vibeplayer.app.domain.tssl.TsslDocument
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import com.vibeplayer.app.domain.tssl.TsslSegment
 import java.net.Socket
 import java.net.URI
 import org.junit.Assert.*
@@ -38,6 +42,52 @@ class EncryptedHlsAccessTest {
             assertEquals(1, reads)
             assertTrue(request(base.port, base.rawPath + "../index.m3u8", host).startsWith("HTTP/1.1 400"))
         } finally { server.close(); other.close() }
+    }
+
+    @Test
+    fun remoteSegmentsUsePlaylistOrderAndAuthenticatePrefetchedBytesBeforeServing() {
+        val key = TsslCrypto.newKey()
+        val playlist = "#EXTM3U\nz.ts\na.ts\nbad.ts\n".toByteArray()
+        val encrypted = listOf("a.ts", "bad.ts", "z.ts").associateWith {
+            TsslCrypto.encrypt(key, TsslCrypto.newIv(), "media $it".toByteArray())
+        }
+        val bad = encrypted.getValue("bad.ts")
+        bad[bad.lastIndex] = (bad.last().toInt() xor 1).toByte()
+        val entries = encrypted.mapValues { (name, data) ->
+            EncryptedHlsTarEntry(name, 0, 512, data.size.toLong(), TsslCrypto.sha256Hex(data))
+        }
+        val index = EncryptedHlsTarIndex(4096, "index.m3u8s", entries, byteArrayOf(), "hash")
+        val fetched = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val container = object : SeekableHlsContainerSource {
+            override val length = 4096L
+            override val networkBytesReceived = 0L
+            override suspend fun read(offset: Long, length: Long): Result<ByteArray> = error("unexpected")
+            override suspend fun readMember(entry: EncryptedHlsTarEntry): ByteArray {
+                if (entry.path == "a.ts") {
+                    reads.incrementAndGet()
+                    fetched.countDown()
+                }
+                return encrypted.getValue(entry.path)
+            }
+        }
+        val doc = TsslDocument("TSSL", 4, "AES-256-GCM", "A".repeat(4096), TsslCrypto.sha256Hex(playlist),
+            null, emptyList(), entries.keys.map { TsslSegment(it, key) }, emptyMap())
+        val server = EncryptedHlsServer(doc, IndexedTarHlsSource(container, index), "index.m3u8", playlist)
+        server.start()
+        try {
+            val base = URI(server.baseUrl)
+            val host = "127.0.0.1:${base.port}"
+            assertTrue(request(base.port, base.rawPath + "z.ts", host).endsWith("media z.ts"))
+            assertTrue(fetched.await(2, TimeUnit.SECONDS))
+            val slice = request(base.port, base.rawPath + "a.ts", host, "Range: bytes=6-8\r\n")
+            assertTrue(slice.contains("Content-Length: 3\r\n"))
+            assertTrue(slice.endsWith("a.t"))
+            assertEquals(1, reads.get())
+            val failed = request(base.port, base.rawPath + "bad.ts", host)
+            assertTrue(failed.startsWith("HTTP/1.1 500"))
+            assertFalse(failed.contains("media bad.ts"))
+        } finally { server.close() }
     }
 
     private fun request(port: Int, path: String, host: String, headers: String = ""): String = Socket("127.0.0.1", port).use {

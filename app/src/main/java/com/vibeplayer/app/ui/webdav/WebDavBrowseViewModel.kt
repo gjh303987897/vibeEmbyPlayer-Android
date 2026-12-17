@@ -40,8 +40,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 
 data class WebDavUiState(
@@ -83,11 +84,28 @@ class WebDavBrowseViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WebDavUiState())
+    private val previews = MutableStateFlow<Map<String, EncryptedHlsMetadata>>(emptyMap())
+    private var visiblePaths: List<String> = emptyList()
+
+    fun setVisiblePaths(paths: List<String>) { visiblePaths = paths }
+
     val uiState: StateFlow<WebDavUiState> = combine(_uiState, settings.browseSortOrder(BrowseSource.WEBDAV)) { state, order ->
         state to order
     }.mapLatest { (state, order) ->
         if (state.items.isEmpty()) state.copy(sortOrder = order)
         else withContext(Dispatchers.Default) { state.copy(items = sortWebDavItems(state.items, order), sortOrder = order) }
+    }.combine(previews) { state, metadata ->
+        if (metadata.isEmpty()) state else withContext(Dispatchers.Default) {
+            state.copy(items = state.items.map { item ->
+                val result = metadata[item.path]
+                if (result == null || !item.isEncryptedHls) item else item.copy(
+                    identifierPreview = result.identifierPreview,
+                    sourceFileName = result.sourceFileName,
+                    metadataLoading = false,
+                    metadataUnavailable = !result.available
+                )
+            })
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, WebDavUiState())
 
     fun setSortOrder(order: BrowseSortOrder) {
@@ -103,6 +121,7 @@ class WebDavBrowseViewModel @Inject constructor(
     fun preparePlayback(item: WebDavItem) {
         val state = uiState.value
         val server = state.server ?: return
+        metadataJob?.cancel()
         val videos = state.items.filter { !it.isDirectory && it.isVideo }
         playbackQueue.stage(PlaybackQueueScope(PlaybackSource.WEBDAV, server.id),
             videos.map { PlaybackQueueItem(it.path, it.sourceFileName ?: it.name, server.name) }, item.path)
@@ -112,8 +131,7 @@ class WebDavBrowseViewModel @Inject constructor(
     private var browseRequestId = 0L
     private var loadedServerId: String? = null
 
-    /** Encrypted-HLS metadata already read in this service session. */
-    private val metadataCache = mutableMapOf<String, EncryptedHlsMetadata>()
+    private val metadataCache = WebDavPreviewCache()
 
     fun load(serverId: String) {
         if (loadedServerId == serverId) {
@@ -143,6 +161,8 @@ class WebDavBrowseViewModel @Inject constructor(
                 if (!unlocked && _uiState.value.server?.privateMode == true) {
                     browseJob?.cancel()
                     metadataJob?.cancel()
+                    metadataCache.clear()
+                    previews.value = emptyMap()
                     _uiState.value = WebDavUiState()
                     loadedServerId = null
                 }
@@ -219,6 +239,7 @@ class WebDavBrowseViewModel @Inject constructor(
         browseJob?.cancel()
         metadataJob?.cancel()
         metadataJob = null
+        previews.value = emptyMap()
         val requestId = ++browseRequestId
         browseJob = viewModelScope.launch {
             // Clear stale rows immediately. Keeping the previous directory on
@@ -243,7 +264,7 @@ class WebDavBrowseViewModel @Inject constructor(
                                 state.copy(items = visibleItems, loading = false)
                             }
                         }
-                        resolveEncryptedMetadata(server, path, visibleItems, requestId)
+                        resolveEncryptedMetadata(server, visibleItems, requestId)
                     }
                 },
                 onFailure = { e ->
@@ -260,58 +281,34 @@ class WebDavBrowseViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Enriches encrypted-HLS rows after the directory itself is visible. Reads
-     * run with bounded parallelism (a sequential loop made a folder full of
-     * packages load one round trip at a time) and every result is cached for the
-     * rest of this service session. Updates are guarded by the browse generation
-     * so a slow response cannot overwrite a newer directory, and a row that
-     * cannot be read ends in an explicit unavailable state instead of silently
-     * disappearing.
-     */
-    private fun resolveEncryptedMetadata(
-        server: ServerConfig,
-        path: String,
-        items: List<WebDavItem>,
-        requestId: Long
-    ) {
-        val encryptedItems = items.filter { it.isEncryptedHls }
-        if (encryptedItems.isEmpty()) return
-
+    /** Four workers share the pending paths. Priority changes never restart active reads. */
+    private fun resolveEncryptedMetadata(server: ServerConfig, items: List<WebDavItem>, requestId: Long) {
+        if (items.none { it.isEncryptedHls }) return
         metadataJob = viewModelScope.launch {
-            coroutineScope {
-                val limit = Semaphore(METADATA_PARALLEL_READS)
-                encryptedItems.forEach { item ->
-                    launch {
-                        limit.withPermit {
-                            if (!isActive || requestId != browseRequestId) return@withPermit
-                            val metadata = metadataCache[item.path]
-                                ?: encryptedHlsManager
-                                    .resolveWebDavMetadata(server, item.path)
-                                    .getOrNull()
-                                    ?.also { metadataCache[item.path] = it }
-                            if (!isActive || requestId != browseRequestId) return@withPermit
-                            _uiState.update { state ->
-                                if (state.path != path || state.server?.id != server.id) {
-                                    state
-                                } else {
-                                    state.copy(
-                                        items = state.items.map { current ->
-                                            if (current.path == item.path) {
-                                                current.copy(
-                                                    identifierPreview = metadata?.identifierPreview
-                                                        ?: current.identifierPreview,
-                                                    sourceFileName = metadata?.sourceFileName
-                                                        ?: current.sourceFileName,
-                                                    metadataLoading = false,
-                                                    metadataUnavailable = metadata?.available == false
-                                                )
-                                            } else {
-                                                current
-                                            }
-                                        }
-                                    )
+            encryptedHlsManager.storeRevision.collectLatest { revision ->
+                previews.value = emptyMap()
+                val pending = items.filter { it.isEncryptedHls }.associateByTo(linkedMapOf()) { it.path }
+                val results = mutableMapOf<String, EncryptedHlsMetadata>()
+                // Let Compose report the first visible keys before starting background rows.
+                delay(32)
+                coroutineScope {
+                    var publish: Job? = null
+                    repeat(METADATA_PARALLEL_READS) {
+                        launch {
+                            while (isActive && pending.isNotEmpty() && requestId == browseRequestId) {
+                                val item = visiblePaths.firstNotNullOfOrNull { pending.remove(it) }
+                                    ?: pending.remove(pending.keys.first())!!
+                                val metadata = metadataCache.get(server, item, revision)
+                                    ?: encryptedHlsManager.resolveWebDavMetadata(server, item.path, item.size,
+                                        item.etag, item.modifiedAt)
+                                        .getOrNull()?.also { metadataCache.put(server, item, revision, it) }
+                                if (!isActive || requestId != browseRequestId) break
+                                results[item.path] = metadata ?: EncryptedHlsMetadata(null, null)
+                                if (publish?.isActive != true) publish = launch {
+                                    delay(48)
+                                    if (requestId == browseRequestId) previews.value = results.toMap()
                                 }
+                                yield()
                             }
                         }
                     }

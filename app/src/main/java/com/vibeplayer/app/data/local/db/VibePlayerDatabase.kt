@@ -1,6 +1,8 @@
 package com.vibeplayer.app.data.local.db
 
 import androidx.room.Database
+import com.vibeplayer.app.data.local.db.dao.WebDavPreview
+import com.vibeplayer.app.data.local.db.dao.WebDavPreviewDao
 import androidx.room.RoomDatabase
 import com.vibeplayer.app.data.local.db.dao.DailyUsageStatDao
 import com.vibeplayer.app.data.local.db.dao.HistoryRetentionDao
@@ -32,12 +34,14 @@ import com.vibeplayer.app.data.local.db.entity.TransferTaskEntity
         IptvPlaylistEntity::class,
         IptvChannelEntity::class,
         LocalMediaRootEntity::class,
-        TransferTaskEntity::class
+        TransferTaskEntity::class,
+        WebDavPreview::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class VibePlayerDatabase : RoomDatabase() {
+    abstract fun webDavPreviewDao(): WebDavPreviewDao
     abstract fun playbackHistoryDao(): PlaybackHistoryDao
     abstract fun linkPlaybackHistoryDao(): LinkPlaybackHistoryDao
     abstract fun dailyUsageStatDao(): DailyUsageStatDao

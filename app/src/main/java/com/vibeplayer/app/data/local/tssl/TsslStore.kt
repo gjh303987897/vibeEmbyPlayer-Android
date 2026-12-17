@@ -29,6 +29,17 @@ class TsslStore internal constructor(
 ) {
     @Inject constructor(@ApplicationContext context: Context) : this(File(context.filesDir, TSSL_DIR))
     private val writes = Mutex()
+    private val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val revision: kotlinx.coroutines.flow.StateFlow<Long> get() = changes
+
+    /** Imports and restores always publish the canonical lowercase digest name. */
+    suspend fun documentForDigest(digest: String): TsslDocument? = withContext(Dispatchers.IO) {
+        if (!DIGEST.matches(digest)) return@withContext null
+        val name = digest.lowercase()
+        val file = File(tsslDir, name + TSSL_EXT)
+        if (!file.isFile) return@withContext null
+        file.readBytesOrNull()?.let(TsslDocument::parse)?.takeIf { it.rootManifestSha256 == name }
+    }
 
     sealed class RestoreResult {
         data class Stored(val fileName: String) : RestoreResult()
@@ -105,15 +116,19 @@ class TsslStore internal constructor(
                     target.isFile
                 } finally { tmp.delete() }
             }.getOrDefault(false)
-            if (written) RestoreResult.Stored(name)
-            else if (target.exists()) RestoreResult.AlreadyExists(name)
+            if (written) {
+                changes.value++
+                RestoreResult.Stored(name)
+            } else if (target.exists()) RestoreResult.AlreadyExists(name)
             else RestoreResult.Invalid("Unable to save local TSSL package")
         }
     }
 
     suspend fun delete(fileName: String): Boolean = withContext(Dispatchers.IO) {
         val file = File(tsslDir, sanitize(fileName))
-        file.exists() && file.delete()
+        writes.withLock {
+            file.delete().also { if (it) changes.value++ }
+        }
     }
 
     suspend fun exportBytes(fileName: String): ByteArray? = withContext(Dispatchers.IO) {
@@ -132,6 +147,7 @@ class TsslStore internal constructor(
     private fun sanitize(name: String): String = File(name).name
 
     companion object {
+        private val DIGEST = Regex("[0-9a-fA-F]{64}")
         private const val TSSL_DIR = "tssl"
         private const val TSSL_EXT = ".tssl"
         private const val MAX_TSSL_BYTES = 64 * 1024 * 1024

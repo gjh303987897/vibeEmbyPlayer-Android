@@ -1,5 +1,10 @@
 package com.vibeplayer.app.domain.tssl
 
+import com.vibeplayer.app.data.local.tssl.TsslStore
+import com.vibeplayer.app.player.hls.previewDocument
+import kotlinx.coroutines.runBlocking
+import org.junit.rules.TemporaryFolder
+import org.junit.Rule
 import java.util.Base64
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -77,6 +82,30 @@ class TsslDocumentV4Test {
         assertNotNull(TsslDocument.parse(json.toString().toByteArray()))
         json.put("containerLength", 12)
         assertNull(TsslDocument.parse(json.toString().toByteArray()))
+    }
+
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun fastPreviewAcceptsOnlyBoundCanonicalNamesAndLengths() = runBlocking {
+        val store = TsslStore(temp.root)
+        val hash = "ab".repeat(32)
+        val bytes = validV4Json().put("rootManifestSha256", hash).toString().toByteArray()
+        assertNull(store.previewDocument("$hash.m3u8sp", 4096))
+        assertEquals("$hash.tssl", store.import(bytes))
+        assertEquals(1L, store.revision.value)
+        for (name in listOf("$hash.m3u8sp", "dir/m3u8s_$hash.m3u8sp", "m3u8s_${hash.uppercase()}_2.M3U8SP")) {
+            assertEquals(identifier, store.previewDocument(name, 4096)?.identifier)
+            assertNull(store.previewDocument(name, 4097))
+            assertNull(store.previewDocument(name, 0))
+        }
+        assertNull(store.previewDocument("renamed_$hash.m3u8sp", 4096))
+        assertNull(store.documentForDigest("../$hash"))
+        temp.newFile("$digest.tssl").writeBytes(bytes)
+        assertNull(store.documentForDigest(digest))
+        store.delete("$hash.tssl")
+        assertEquals(2L, store.revision.value)
+        assertNull(store.previewDocument("$hash.m3u8sp", 4096))
     }
 
     private fun validV4Json(): JSONObject = JSONObject()

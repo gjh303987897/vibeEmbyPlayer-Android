@@ -68,10 +68,11 @@ class LegacyLinkMigrationDeviceTest {
                 old.version = 3
             }
             val room = Room.databaseBuilder(context, VibePlayerDatabase::class.java, name)
-                .addMigrations(Migrations.MIGRATION_3_4).build()
+                .addMigrations(Migrations.MIGRATION_3_4, Migrations.MIGRATION_4_5).build()
             try {
                 val db = room.openHelper.writableDatabase // Executes migration and Room schema validation.
-                assertEquals(4, db.version)
+                assertEquals(5, db.version)
+                assertEquals(0L, db.scalar("SELECT COUNT(*) FROM webdav_previews"))
                 assertEquals(2L, db.scalar("SELECT COUNT(*) FROM playback_history WHERE service_id='legacy-link-playback' AND privacy_mode=1 AND position_seconds=25 AND duration_seconds=100"))
                 assertEquals(2L, db.scalar("SELECT COUNT(*) FROM link_playback_history WHERE privacy_mode=1"))
                 assertEquals(0L, db.scalar("SELECT privacy_mode FROM playback_history WHERE id='public-dav'"))

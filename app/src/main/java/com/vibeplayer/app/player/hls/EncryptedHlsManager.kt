@@ -3,6 +3,7 @@ package com.vibeplayer.app.player.hls
 import android.content.Context
 import android.net.Uri
 import com.vibeplayer.app.data.local.tssl.TsslStore
+import com.vibeplayer.app.data.local.db.dao.WebDavPreview
 import com.vibeplayer.app.data.repository.WebDavRepository
 import com.vibeplayer.app.domain.tssl.TsslCrypto
 import com.vibeplayer.app.domain.tssl.TsslDocument
@@ -32,6 +33,12 @@ class EncryptedHlsManager @Inject constructor(
     private val tsslStore: TsslStore,
     private val webDavRepository: WebDavRepository
 ) {
+    val storeRevision get() = tsslStore.revision
+
+    // A playback always fetches a fresh header, even when a previous inspection
+    // can supply the index and manifest for the very same strong validator.
+    private val inspections = ContainerInspectionCache()
+
     suspend fun prepareLocal(
         treeUri: Uri,
         documentId: String,
@@ -63,12 +70,10 @@ class EncryptedHlsManager @Inject constructor(
                     server, path, EncryptedHlsTarContainer.BLOCK_SIZE.toLong()
                 ).getOrThrow()
                 if (containerLength > 0) require(containerLength == header.totalLength)
-                prepareContainer(
-                    WebDavContainerSource(
-                        webDavRepository, server, path, header.totalLength,
-                        header.etag, header.bytes
-                    )
-                )
+                val container = WebDavContainerSource(webDavRepository, server, path,
+                    header.totalLength, header.etag, header.bytes)
+                val version = ContainerVersion(server, path, header)
+                prepareContainer(container, inspections.take(version))
             } else {
                 val basePath = path.substringBeforeLast('/', "")
                 prepareDirectory(WebDavHlsSource(webDavRepository, server, basePath), path.substringAfterLast('/'))
@@ -83,20 +88,42 @@ class EncryptedHlsManager @Inject constructor(
      * exact ranges (kilobytes for a multi-gigabyte `.m3u8sp`), and a `.m3u8s`
      * manifest is capped at [MANIFEST_METADATA_PREFIX_BYTES]. The identifier is
      * safe to show from the manifest alone, so rows still get a code when the
-     * device has no matching TSSL yet; the original filename appears only after
-     * the manifest and a local package authenticate each other.
+     * device has no matching TSSL yet. Filename hints are preview-only. Playback
+     * always checks the remote object and its authenticated TSSL binding.
      */
     suspend fun resolveWebDavMetadata(
         server: ServerConfig,
-        path: String
+        path: String,
+        size: Long = 0,
+        etag: String = "",
+        modified: String = ""
     ): Result<EncryptedHlsMetadata> = withContext(Dispatchers.IO) {
         try {
             require(path.endsWith(".m3u8s", ignoreCase = true) ||
                 path.endsWith(".m3u8sp", ignoreCase = true)) {
                 "Not an encrypted HLS manifest"
             }
+            // An untrusted filename can hint at a preview only. Playback never
+            // uses this shortcut, even if the remote length also matches.
+            tsslStore.previewDocument(path, size)?.let { doc ->
+                return@withContext Result.success(EncryptedHlsMetadata(
+                    TsslDocument.identifierPreview(doc.identifier), recoverSourceName(doc)))
+            }
+            val version = versionHash(server, path, size, etag, modified)
+            if (version != null) {
+                webDavRepository.findPreview(version)?.let { hint ->
+                    val doc = tsslStore.documentForDigest(hint.rootHash)
+                    if (doc != null && doc.version == 4 && doc.containerLength == size &&
+                        doc.containerIndexSha256 == hint.indexHash &&
+                        doc.sourceName != null && previewBinding(doc.identifier, doc.sourceName.encrypted) == hint.metadataHash) {
+                        return@withContext Result.success(EncryptedHlsMetadata(
+                            TsslDocument.identifierPreview(doc.identifier), recoverSourceName(doc)))
+                    }
+                }
+            }
             val inspection = inspectWebDavManifest(server, path)
-            val identifier = parseM3u8sManifestMetadata(inspection.manifest)?.identifier
+            val parsed = parseM3u8sManifestMetadata(inspection.manifest)
+            val identifier = parsed?.identifier
                 ?: parseM3u8sIdentifierPrefix(inspection.manifest)
             if (identifier == null) {
                 return@withContext Result.success(EncryptedHlsMetadata(null, null))
@@ -106,8 +133,17 @@ class EncryptedHlsManager @Inject constructor(
             // A truncated prefix cannot satisfy the manifest digest, so the
             // authenticated filename is only attempted for complete reads.
             val sourceName = if (inspection.complete) {
-                localDocument(inspection.manifest, identifier)
-                    ?.takeIf { matchesContainer(it, inspection) }
+                val digest = TsslCrypto.sha256Hex(inspection.manifest)
+                if (version != null && inspection.etag == etag && inspection.containerLength == size &&
+                    inspection.containerIndexSha256 != null && parsed?.encryptedSourceName != null) {
+                    webDavRepository.rememberPreview(WebDavPreview(version, digest, inspection.containerIndexSha256,
+                        previewBinding(identifier, parsed.encryptedSourceName)))
+                }
+                tsslStore.documentForDigest(digest)
+                    ?.takeIf {
+                        it.identifier == identifier && matchesContainer(it, inspection) &&
+                            (it.version < 3 || parsed?.encryptedSourceName?.contentEquals(it.sourceName?.encrypted) == true)
+                    }
                     ?.let(::recoverSourceName)
             } else null
             Result.success(EncryptedHlsMetadata(preview, sourceName))
@@ -117,6 +153,9 @@ class EncryptedHlsManager @Inject constructor(
             Result.failure(error)
         }
     }
+
+    private fun previewBinding(identifier: String, encryptedName: ByteArray) =
+        TsslCrypto.sha256Hex(identifier.toByteArray() + encryptedName)
 
     private fun matchesContainer(document: TsslDocument, inspection: WebDavManifestInspection): Boolean =
         if (inspection.containerLength == null) {
@@ -128,11 +167,14 @@ class EncryptedHlsManager @Inject constructor(
                 document.containerIndexSha256 == inspection.containerIndexSha256
         }
 
-    private suspend fun prepareContainer(container: SeekableHlsContainerSource): EncryptedHlsPlayback {
+    private suspend fun prepareContainer(
+        container: SeekableHlsContainerSource,
+        cached: ContainerInspection? = null
+    ): EncryptedHlsPlayback {
         require(container.length > 0) { "M3U8SP container length is unavailable" }
-        val index = container.readIndex()
+        val index = cached?.index ?: container.readIndex()
         val source = IndexedTarHlsSource(container, index)
-        val manifest = source.load(index.manifestPath).getOrThrow()
+        val manifest = cached?.manifest ?: source.load(index.manifestPath).getOrThrow()
         require(manifest.size <= MAX_MANIFEST_BYTES) { "M3U8SP manifest is too large" }
         val doc = matchingDocument(manifest)
         require(validateHlsPlaylist(manifest, index.manifestPath, doc, root = true)) {
@@ -168,10 +210,12 @@ class EncryptedHlsManager @Inject constructor(
                 .load(index.manifestPath)
                 .getOrThrow()
             require(manifest.size <= MAX_MANIFEST_BYTES) { "M3U8SP manifest is too large" }
+            inspections.put(ContainerVersion(server, path, header), ContainerInspection(index, manifest))
             return WebDavManifestInspection(
                 manifest = manifest,
                 containerLength = index.containerLength,
-                containerIndexSha256 = index.sha256
+                containerIndexSha256 = index.sha256,
+                etag = header.etag
             )
         }
 
@@ -199,21 +243,8 @@ class EncryptedHlsManager @Inject constructor(
             ?: throw IllegalStateException("Manifest has invalid M3U8S metadata")
         val identifier = metadata.identifier
         val digest = TsslCrypto.sha256Hex(manifest)
-        val documents = tsslStore.list().mapNotNull { pkg ->
-            tsslStore.read(pkg.fileName)?.let(TsslDocument::parse)
-        }
-        // The desktop resolves the package by root-manifest digest and only then
-        // cross-checks the identifier. Selecting by identifier first made an
-        // unrelated local package shadow this one, so playback failed with a
-        // "digest mismatch" even though the matching TSSL was installed.
-        val doc = documents.firstOrNull { it.rootManifestSha256 == digest }
-            ?: throw IllegalStateException(
-                if (documents.any { it.identifier == identifier }) {
-                    "The local TSSL for this video does not match the remote package"
-                } else {
-                    "No matching local TSSL package for this manifest"
-                }
-            )
+        val doc = tsslStore.documentForDigest(digest)
+            ?: throw IllegalStateException("No matching local TSSL package for this manifest")
         require(doc.identifier == identifier && doc.identifier.length == TsslDocument.IDENTIFIER_LENGTH) {
             "Root manifest digest mismatch (tampered or stale)"
         }
@@ -227,20 +258,6 @@ class EncryptedHlsManager @Inject constructor(
             }
         }
         return doc
-    }
-
-    /**
-     * Local package that owns [manifest], matched by root-manifest digest with
-     * the identifier as a cross-check. Returns null (never throws) so a list row
-     * can still show the identifier before the TSSL has been restored.
-     */
-    private suspend fun localDocument(manifest: ByteArray, identifier: String): TsslDocument? {
-        val digest = TsslCrypto.sha256Hex(manifest)
-        for (pkg in tsslStore.list()) {
-            val document = tsslStore.read(pkg.fileName)?.let(TsslDocument::parse) ?: continue
-            if (document.rootManifestSha256 == digest && document.identifier == identifier) return document
-        }
-        return null
     }
 
     private fun startPlayback(
@@ -284,7 +301,8 @@ class EncryptedHlsManager @Inject constructor(
         val manifest: ByteArray,
         val complete: Boolean = true,
         val containerLength: Long? = null,
-        val containerIndexSha256: String? = null
+        val containerIndexSha256: String? = null,
+        val etag: String? = null
     )
 
     companion object {

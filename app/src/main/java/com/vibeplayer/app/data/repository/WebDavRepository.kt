@@ -1,6 +1,8 @@
 package com.vibeplayer.app.data.repository
 
 import com.vibeplayer.app.data.local.datastore.SecureSessionStore
+import com.vibeplayer.app.data.local.db.dao.WebDavPreview
+import com.vibeplayer.app.data.local.db.dao.WebDavPreviewDao
 import com.vibeplayer.app.data.remote.webdav.WebDavClient
 import com.vibeplayer.app.data.remote.webdav.WebDavInitialRange
 import com.vibeplayer.app.data.remote.webdav.WebDavPrefix
@@ -19,8 +21,23 @@ import javax.inject.Singleton
 @Singleton
 class WebDavRepository @Inject constructor(
     private val client: WebDavClient,
-    private val secureSessionStore: SecureSessionStore
+    private val secureSessionStore: SecureSessionStore,
+    private val previews: WebDavPreviewDao? = null
 ) {
+    suspend fun findPreview(version: String): WebDavPreview? = try {
+        previews?.find(version)
+    } catch (_: android.database.sqlite.SQLiteException) {
+        null
+    }
+
+    suspend fun rememberPreview(entry: WebDavPreview) {
+        try {
+            previews?.remember(entry)
+        } catch (_: android.database.sqlite.SQLiteException) {
+            // A cache write failure must not make a readable file unavailable.
+        }
+    }
+
 
     fun saveCredentials(server: ServerConfig, password: String) {
         secureSessionStore.savePassword(server.id, password)
@@ -76,11 +93,13 @@ class WebDavRepository @Inject constructor(
         offset: Long,
         length: Long,
         expectedTotalLength: Long,
-        etag: String
+        etag: String,
+        prefix: ByteArray? = null,
+        onBytes: ((Int) -> Unit)? = null
     ): Result<ByteArray> {
         val password = secureSessionStore.password(server.id)
             ?: return Result.failure(IllegalStateException("WebDAV password not set"))
-        return client.downloadRange(server, password, path, offset, length, expectedTotalLength, etag)
+        return client.downloadRange(server, password, path, offset, length, expectedTotalLength, etag, prefix, onBytes)
     }
 
     suspend fun upload(server: ServerConfig, path: String, bytes: ByteArray): Result<Unit> {

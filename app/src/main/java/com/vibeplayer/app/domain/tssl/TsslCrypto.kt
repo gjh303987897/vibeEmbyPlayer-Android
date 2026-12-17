@@ -56,7 +56,6 @@ object TsslCrypto {
     fun decrypt(key: ByteArray, block: ByteArray, aad: ByteArray? = null): ByteArray {
         require(block.size > IV_BYTES) { "Truncated encrypted block" }
         val iv = block.copyOfRange(0, IV_BYTES)
-        val ciphertext = block.copyOfRange(IV_BYTES, block.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(
             Cipher.DECRYPT_MODE,
@@ -64,7 +63,7 @@ object TsslCrypto {
             GCMParameterSpec(TAG_BITS, iv)
         )
         if (aad != null) cipher.updateAAD(aad)
-        return cipher.doFinal(ciphertext)
+        return cipher.doFinal(block, IV_BYTES, block.size - IV_BYTES)
     }
 
     /** SHA-256 hex digest (lowercase) of [bytes]. */

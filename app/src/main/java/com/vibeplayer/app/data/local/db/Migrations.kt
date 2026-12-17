@@ -11,6 +11,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * silently deleting history, stats, IPTV, or transfer data.
  */
 object Migrations {
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE webdav_previews (
+                    versionHash TEXT NOT NULL PRIMARY KEY, rootHash TEXT NOT NULL,
+                    indexHash TEXT NOT NULL, metadataHash TEXT NOT NULL
+                )
+            """.trimIndent())
+        }
+    }
+
     /** Old Link records lost their source identity. Preserve them behind the privacy lock. */
     val MIGRATION_3_4 = object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {

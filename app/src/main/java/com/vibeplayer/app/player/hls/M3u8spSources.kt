@@ -13,6 +13,12 @@ interface SeekableHlsContainerSource {
     val length: Long
     val networkBytesReceived: Long? get() = null
     suspend fun read(offset: Long, length: Long): Result<ByteArray>
+
+    suspend fun readMember(entry: EncryptedHlsTarEntry): ByteArray {
+        val header = read(entry.headerOffset, 512).getOrThrow()
+        EncryptedHlsTarContainer.verifyEntryHeader(header, entry)
+        return read(entry.dataOffset, entry.size).getOrThrow()
+    }
 }
 
 /**
@@ -80,8 +86,18 @@ class WebDavContainerSource(
         if (offset == 0L && length <= initialBytes.size) {
             return Result.success(initialBytes.copyOfRange(0, length.toInt()))
         }
-        return repository.downloadRange(server, path, offset, length, this.length, etag)
-            .onSuccess { received.addAndGet(it.size.toLong()) }
+        return repository.downloadRange(server, path, offset, length, this.length, etag, onBytes = ::count)
+    }
+
+    private fun count(bytes: Int) { received.addAndGet(bytes.toLong()) }
+
+    override suspend fun readMember(entry: EncryptedHlsTarEntry): ByteArray {
+        val header = ByteArray(EncryptedHlsTarContainer.BLOCK_SIZE)
+        require(entry.headerOffset + header.size == entry.dataOffset)
+        val payload = repository.downloadRange(server, path, entry.headerOffset,
+            entry.size + header.size, length, etag, header, ::count).getOrThrow()
+        EncryptedHlsTarContainer.verifyEntryHeader(header, entry)
+        return payload
     }
 }
 
@@ -90,6 +106,8 @@ class IndexedTarHlsSource(
     private val index: EncryptedHlsTarIndex
 ) : HlsByteSource {
     override val networkBytesReceived: Long? get() = source.networkBytesReceived
+    internal val manifestPath get() = index.manifestPath
+    internal fun memberSize(path: String): Long? = index.entries[path]?.size
     override suspend fun load(packageRelativePath: String): Result<ByteArray> = runCatching {
         val entry = index.entries[packageRelativePath]
             ?: throw IOException("M3U8SP entry is not registered: $packageRelativePath")
@@ -101,10 +119,7 @@ class IndexedTarHlsSource(
         require(entry.size <= maximum && entry.size <= Int.MAX_VALUE) {
             "M3U8SP entry exceeds the playback size limit"
         }
-        val header = source.read(entry.headerOffset, 512).getOrThrow()
-        EncryptedHlsTarContainer.verifyEntryHeader(header, entry)
-        val bytes = source.read(entry.dataOffset, entry.size).getOrThrow()
-        EncryptedHlsTarContainer.verifyEntry(entry, bytes)
+        EncryptedHlsTarContainer.verifyEntry(entry, source.readMember(entry))
     }
 
     companion object {
