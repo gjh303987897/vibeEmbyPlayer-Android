@@ -3,7 +3,9 @@ package com.vibeplayer.app.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Resources
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -186,7 +188,8 @@ fun Modifier.playerGestureSurface(
     speedWhilePressed: Float = PLAYER_GESTURE_SPEED,
     enabled: Boolean = true,
     zoomScale: Float = 1f,
-    onZoomChange: (Float) -> Unit = {}
+    onZoomChange: (Float) -> Unit = {},
+    onReadVolume: (() -> Float)? = null
 ): Modifier {
     val context = LocalContext.current
     val view = LocalView.current
@@ -199,6 +202,7 @@ fun Modifier.playerGestureSurface(
     val currentSpeedWhilePressed by rememberUpdatedState(speedWhilePressed)
     val currentVolumeChange by rememberUpdatedState(onVolumeChange)
     val currentVolume by rememberUpdatedState(volume)
+    val currentReadVolume by rememberUpdatedState(onReadVolume)
     val currentPositionMs by rememberUpdatedState(positionMs)
     val currentDurationMs by rememberUpdatedState(durationMs)
     val currentSeek by rememberUpdatedState(onSeek)
@@ -365,8 +369,9 @@ fun Modifier.playerGestureSurface(
                             }
                             if (abs(delta.y) >= slopPx && abs(delta.y) > abs(delta.x)) {
                                 // Left half = brightness (when a window is reachable),
-                                // right half = the player volume.
-                                axis = if (change.position.x < size.width / 2f &&
+                                // right half = the player volume. Anchor on the initial
+                                // touchdown side so slight drift does not cross halves.
+                                axis = if (down.position.x < size.width / 2f &&
                                     brightness.canControl
                                 ) {
                                     PlayerGestureKind.Brightness
@@ -377,18 +382,11 @@ fun Modifier.playerGestureSurface(
                                 dragInitialValue = if (axis == PlayerGestureKind.Brightness) {
                                     brightness.currentValue
                                 } else {
-                                    currentVolume
+                                    (currentReadVolume?.invoke() ?: currentVolume).coerceIn(0f, 1f)
                                 }
-                                applyGestureDrag(
-                                    axis = axis,
-                                    position = change.position,
-                                    origin = dragOrigin,
-                                    initialValue = dragInitialValue,
-                                    surfaceHeightPx = size.height.toFloat(),
-                                    brightness = brightness,
-                                    gesture = gesture,
-                                    onVolumeChange = currentVolumeChange
-                                )
+                                // Show the captured baseline without pushing an immediate write;
+                                // actual adjustments begin as soon as the finger moves further.
+                                gesture.show(axis, dragInitialValue)
                             }
                             // Small movements stay undecided until an axis wins.
                         }
@@ -415,12 +413,15 @@ private fun applyGestureDrag(
     onVolumeChange: (Float) -> Unit
 ) {
     // Map relative movement onto the value captured when the drag started.
-    val fraction = (initialValue + (origin.y - position.y) / surfaceHeightPx).coerceIn(0f, 1f)
+    val fraction = verticalGestureFraction(
+        initialValue = initialValue,
+        originY = origin.y,
+        positionY = position.y,
+        surfaceHeightPx = surfaceHeightPx
+    )
     when (axis) {
         PlayerGestureKind.Brightness -> {
-            // An app cannot read the system slider, so the top of the range means
-            // "use the system brightness" and only lower values dim the window.
-            if (fraction >= 0.99f) brightness.restore() else brightness.setBrightness(fraction)
+            brightness.setBrightness(fraction)
             gesture.show(axis, fraction)
         }
         PlayerGestureKind.Volume -> {
@@ -432,6 +433,29 @@ private fun applyGestureDrag(
         PlayerGestureKind.Zoom -> Unit
     }
 }
+
+/**
+ * Relative vertical gesture calculation: swiping across 65% of the video height
+ * sweeps the full 0..1 range, and invalid surface dimensions preserve the baseline
+ * instead of jumping to 0% or 100%.
+ */
+internal fun verticalGestureFraction(
+    initialValue: Float,
+    originY: Float,
+    positionY: Float,
+    surfaceHeightPx: Float
+): Float {
+    val safeInitial = if (initialValue.isFinite()) initialValue.coerceIn(0f, 1f) else 0.5f
+    if (!surfaceHeightPx.isFinite() || surfaceHeightPx <= 0f ||
+        !originY.isFinite() || !positionY.isFinite()
+    ) {
+        return safeInitial
+    }
+    val travelPx = (surfaceHeightPx * VERTICAL_GESTURE_TRAVEL_RATIO).coerceAtLeast(1f)
+    return (safeInitial + (originY - positionY) / travelPx).coerceIn(0f, 1f)
+}
+
+private const val VERTICAL_GESTURE_TRAVEL_RATIO = 0.65f
 
 /** A full-width swipe spans 10% of the video, bounded to 30 seconds..5 minutes. */
 internal fun swipeSeekTarget(
@@ -543,42 +567,92 @@ internal class PlayerBrightnessController(context: Context) {
     /** False when no window is reachable (preview / non-activity context). */
     val canControl: Boolean get() = window != null
 
-    private var lowered = false
+    private var overridden = false
 
     val currentValue: Float
         get() {
-            val value = window?.attributes?.screenBrightness ?: return 1f
-            if (value >= 0f) return value
-            val system = runCatching {
-                android.provider.Settings.System.getInt(
-                    window?.context?.contentResolver,
-                    android.provider.Settings.System.SCREEN_BRIGHTNESS
-                ) / 255f
+            val win = window ?: return DEFAULT_BRIGHTNESS_FRACTION
+            val currentOverride = win.attributes?.screenBrightness ?: BRIGHTNESS_OVERRIDE_NONE
+            if (currentOverride in 0f..MAX_BRIGHTNESS) {
+                return windowBrightnessToFraction(currentOverride)
+            }
+            val resolver = win.context?.contentResolver
+            val floatSetting = resolver?.let { cr ->
+                runCatching { Settings.System.getFloat(cr, "screen_brightness_float") }.getOrNull()
+            }
+            val intSetting = resolver?.let { cr ->
+                runCatching { Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
+            }
+            val configMax = runCatching {
+                val res = Resources.getSystem()
+                val id = res.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+                if (id != 0) res.getInteger(id) else null
             }.getOrNull()
-            return system ?: 1f
+            return normalizeSystemBrightness(floatSetting, intSetting, configMax)
         }
 
-    fun setBrightness(value: Float) {
+    fun setBrightness(fraction: Float) {
         val attributes = window?.attributes ?: return
-        attributes.screenBrightness = value.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+        attributes.screenBrightness = fractionToWindowBrightness(fraction)
         window.attributes = attributes
-        lowered = true
+        overridden = true
     }
 
     fun restore() {
-        if (!lowered) return
+        if (!overridden) return
         val attributes = window?.attributes ?: return
         attributes.screenBrightness = BRIGHTNESS_OVERRIDE_NONE
         window.attributes = attributes
-        lowered = false
+        overridden = false
     }
 
-    private companion object {
+    companion object {
         const val BRIGHTNESS_OVERRIDE_NONE = -1.0f
         const val MIN_BRIGHTNESS = 0.08f
         const val MAX_BRIGHTNESS = 1.0f
+        const val DEFAULT_BRIGHTNESS_FRACTION = 0.5f
     }
 }
+
+/**
+ * Normalizes Android system brightness across AOSP and OEM extended backlight scales
+ * (e.g. Xiaomi/OPPO/vivo 0..2047 or 0..4095, Huawei 0..10000, Android 11+ float 0..1)
+ * so the initial gesture baseline never overflows > 1.0f.
+ */
+internal fun normalizeSystemBrightness(
+    floatSetting: Float?,
+    intSetting: Int?,
+    configMax: Int?
+): Float {
+    if (floatSetting != null && floatSetting.isFinite() && floatSetting in 0f..1f) {
+        return floatSetting
+    }
+    if (intSetting != null && intSetting >= 0) {
+        val baseMax = configMax?.takeIf { it > 0 } ?: 255
+        val scaleMax = if (intSetting <= baseMax) {
+            baseMax
+        } else {
+            OEM_BRIGHTNESS_CEILINGS.firstOrNull { intSetting <= it } ?: intSetting
+        }
+        return (intSetting.toFloat() / scaleMax.toFloat()).coerceIn(0f, 1f)
+    }
+    return PlayerBrightnessController.DEFAULT_BRIGHTNESS_FRACTION
+}
+
+internal fun fractionToWindowBrightness(fraction: Float): Float {
+    val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else PlayerBrightnessController.DEFAULT_BRIGHTNESS_FRACTION
+    val span = PlayerBrightnessController.MAX_BRIGHTNESS - PlayerBrightnessController.MIN_BRIGHTNESS
+    return (PlayerBrightnessController.MIN_BRIGHTNESS + clamped * span)
+        .coerceIn(PlayerBrightnessController.MIN_BRIGHTNESS, PlayerBrightnessController.MAX_BRIGHTNESS)
+}
+
+internal fun windowBrightnessToFraction(windowBrightness: Float): Float {
+    if (!windowBrightness.isFinite()) return PlayerBrightnessController.DEFAULT_BRIGHTNESS_FRACTION
+    val span = PlayerBrightnessController.MAX_BRIGHTNESS - PlayerBrightnessController.MIN_BRIGHTNESS
+    return ((windowBrightness - PlayerBrightnessController.MIN_BRIGHTNESS) / span).coerceIn(0f, 1f)
+}
+
+private val OEM_BRIGHTNESS_CEILINGS = intArrayOf(255, 1023, 2047, 4095, 8191, 10000, 16383, 65535)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

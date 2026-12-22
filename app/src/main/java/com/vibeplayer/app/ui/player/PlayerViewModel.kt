@@ -72,7 +72,7 @@ class PlayerViewModel @Inject constructor(
     private val privacyManager: PrivacyManager
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(PlayerUiState(volume = playerManager.currentVolume()))
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     /** The shared IJKPlayer instance used to render video. */

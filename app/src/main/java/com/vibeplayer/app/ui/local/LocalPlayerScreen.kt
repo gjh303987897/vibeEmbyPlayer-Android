@@ -118,7 +118,8 @@ fun LocalPlayerScreen(
                     durationMs = state.durationMs,
                     onSeek = viewModel::seekTo,
                     volume = state.volume,
-                    onVolumeChange = viewModel::setVolume
+                    onVolumeChange = viewModel::setVolume,
+                    onReadVolume = playerSettings::currentVolume
                 )
         )
 

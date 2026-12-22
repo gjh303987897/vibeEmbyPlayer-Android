@@ -90,7 +90,7 @@ internal fun PlayerControls(viewModel: PlayerSettingsViewModel, modifier: Modifi
                 if (wide) {
                     Row(Modifier.align(Alignment.CenterStart).padding(start = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         SpeedMenu(state.playbackSpeed, viewModel::setPlaybackSpeed)
-                        VolumeMenu(state.volume, viewModel::setVolume)
+                        VolumeMenu(state.volume, onOpen = { viewModel.currentVolume() }, onChange = viewModel::setVolume)
                     }
                     Box(Modifier.align(Alignment.CenterEnd).padding(end = 104.dp)) {
                         SubtitleSelector(state.subtitleTracks, state.selectedSubtitleKey, viewModel::selectSubtitle, compact = true)
@@ -101,7 +101,7 @@ internal fun PlayerControls(viewModel: PlayerSettingsViewModel, modifier: Modifi
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 SpeedMenu(state.playbackSpeed, viewModel::setPlaybackSpeed)
                 SubtitleSelector(state.subtitleTracks, state.selectedSubtitleKey, viewModel::selectSubtitle, compact = true)
-                VolumeMenu(state.volume, viewModel::setVolume)
+                VolumeMenu(state.volume, onOpen = { viewModel.currentVolume() }, onChange = viewModel::setVolume)
             }
         }
     }
@@ -164,12 +164,12 @@ private fun SpeedMenu(speed: Float, onSelect: (Float) -> Unit) {
 }
 
 @Composable
-private fun VolumeMenu(volume: Float, onChange: (Float) -> Unit) {
+private fun VolumeMenu(volume: Float, onOpen: () -> Unit, onChange: (Float) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     PipAutoEntryBlocker(expanded)
     val label = stringResource(R.string.player_volume_control)
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { onOpen(); expanded = true }) {
             Icon(Icons.AutoMirrored.Outlined.VolumeUp, label, tint = Color.White)
         }
         if (expanded) PlayerSettingsPopup(onDismiss = { expanded = false }) {

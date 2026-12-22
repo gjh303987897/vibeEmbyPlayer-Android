@@ -58,7 +58,7 @@ class LocalPlayerViewModel @Inject constructor(
     val player = playerManager.player
     fun setVideoSurface(holder: android.view.SurfaceHolder, attached: Boolean) = playerManager.setVideoSurface(holder, attached)
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(PlayerUiState(volume = playerManager.currentVolume()))
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var contentUri: String = ""
@@ -89,6 +89,8 @@ class LocalPlayerViewModel @Inject constructor(
                         buffering = p.buffering,
                         videoOutputBlocked = p.videoOutputBlocked,
                         error = p.error,
+                        playbackSpeed = p.playbackSpeed,
+                        volume = p.volume,
                         audioTracks = p.audioTracks,
                         selectedAudioTrackKey = p.selectedAudioTrackKey,
                         subtitleText = p.subtitleText,

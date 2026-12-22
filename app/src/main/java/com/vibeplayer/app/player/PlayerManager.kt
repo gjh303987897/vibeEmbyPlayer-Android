@@ -565,7 +565,7 @@ class PlayerManager @Inject constructor(
             subtitle = subtitle,
             buffering = true,
             playbackSpeed = lastSpeed,
-            volume = _state.value.volume,
+            volume = volumeController.volume,
             surfaceGeneration = surfaceGeneration
         )
     }
@@ -636,7 +636,7 @@ class PlayerManager @Inject constructor(
             positionMs = startPositionMs.coerceAtLeast(0L),
             buffering = true,
             playbackSpeed = lastSpeed,
-            volume = _state.value.volume,
+            volume = volumeController.volume,
             surfaceGeneration = surfaceGeneration,
             privatePlayback = privatePlayback,
             subtitleDelayMs = subtitleDelayMs
@@ -918,6 +918,14 @@ class PlayerManager @Inject constructor(
             }
             .onFailure { Log.w("PlayerManager", "Unable to change playback speed (${it.javaClass.simpleName})") }
             .isSuccess
+    }
+
+    fun currentVolume(): Float {
+        val actual = runCatching { volumeController.volume }.getOrDefault(_state.value.volume)
+        if (_state.value.volume != actual) {
+            _state.update { it.copy(volume = actual) }
+        }
+        return actual
     }
 
     fun setVolume(volume: Float) {

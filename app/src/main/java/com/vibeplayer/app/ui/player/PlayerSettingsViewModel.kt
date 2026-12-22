@@ -58,6 +58,7 @@ class PlayerSettingsViewModel @Inject constructor(
     fun setPlaybackSpeed(speed: Float) = manager.setPlaybackSpeed(speed)
     fun setDisplayRefreshRate(hz: Float) = manager.setDisplayRefreshRate(hz)
     fun dismissSpeedAdjustment() = manager.dismissSpeedAdjustment()
+    fun currentVolume(): Float = manager.currentVolume()
     fun setVolume(volume: Float) = manager.setVolume(volume)
     fun selectSubtitle(track: com.vibeplayer.app.player.SubtitleTrack?) = manager.selectSubtitle(track)
     fun setSubtitleAppearance(appearance: com.vibeplayer.app.player.SubtitleAppearance) =

@@ -48,7 +48,7 @@ class WebDavPlayerViewModel @Inject constructor(
     val player = playerManager.player
     fun setVideoSurface(holder: android.view.SurfaceHolder, attached: Boolean) = playerManager.setVideoSurface(holder, attached)
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(PlayerUiState(volume = playerManager.currentVolume()))
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var serverId: String? = null
