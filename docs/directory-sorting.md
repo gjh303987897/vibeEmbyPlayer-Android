@@ -73,3 +73,27 @@ test APK, this framework/JDK-only provider uses AndroidTest bytecode compiled
 without generated Kotlin parameter assertions. Production compilation is unchanged.
 
 See [device validation](device-validation-2026-10-22.md) for results and scope.
+
+## Local back navigation
+
+Local folders share one Navigation destination and use the browse ViewModel's
+directory stack. System Back and the toolbar arrow now use the same `goUp()`
+operation: a child folder returns to its parent, the selected root returns to
+the saved-folder list, and Back from that list leaves the local browser.
+The handler stays enabled during loading and errors; going up cancels obsolete
+directory work and rejects its late results. Leaving the player retains the
+browser destination and its current directory, as specified by Qt
+`LocalPlayback.md` / `AppViewModel::localMediaBack`.
+
+`LocalBackNavigationTest` covers nested system/toolbar Back, the root-list exit
+boundary, and a round trip through the production local player. It reuses the
+read-only metadata provider and deliberately has no playable media; the player
+round trip tests navigation from the failure screen without producing audio.
+The [Compose BackHandler API](https://developer.android.com/reference/kotlin/androidx/activity/compose/package-summary#BackHandler(kotlin.Boolean,kotlin.Function0))
+provides lifecycle-aware dispatch, so the browser callback does not consume Back
+while the player is the active destination.
+
+Validation on 2026-11-14: `assembleDebug`, `assembleDebugAndroidTest`, all 170
+JVM tests and `lint` passed (zero errors, three existing warnings). The two new
+navigation instrumentation cases compiled but were not run: ADB reported no
+connected device.

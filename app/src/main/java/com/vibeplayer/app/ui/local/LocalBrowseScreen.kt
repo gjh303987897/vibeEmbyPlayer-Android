@@ -1,5 +1,6 @@
 package com.vibeplayer.app.ui.local
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -62,6 +63,13 @@ fun LocalBrowseScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val onBack: () -> Unit = {
+        if (state.browsingDirectory) viewModel.goUp() else navController.popBackStack()
+    }
+
+    // Folders share one navigation destination; system Back must unwind their
+    // internal stack before Navigation can leave the local browser.
+    BackHandler(enabled = state.browsingDirectory, onBack = onBack)
 
     LaunchedEffect(Unit) { viewModel.load() }
 
@@ -95,15 +103,7 @@ fun LocalBrowseScreen(
             CenterAlignedTopAppBar(
                 title = { Text(state.directoryName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (state.browsingDirectory) {
-                                if (state.stack.size <= 1) viewModel.backToRoots() else viewModel.goUp()
-                            } else {
-                                navController.popBackStack()
-                            }
-                        }
-                    ) {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Go back")
                     }
                 },
