@@ -69,8 +69,9 @@ class EmbyClient @Inject constructor(
             "SortBy" to "DatePlayed",
             "SortOrder" to "Descending",
             "Limit" to limit,
-            "Fields" to "PrimaryImageAspectRatio,Overview,Genres,People,DateCreated,RunTimeTicks,SeriesPrimaryImageTag,ParentId",
+            "Fields" to "PrimaryImageAspectRatio,Overview,Genres,People,DateCreated,RunTimeTicks,CommunityRating,OfficialRating,BackdropImageTags,SeriesPrimaryImageTag,ParentId",
             "EnableImages" to "true",
+            "EnableImageTypes" to "Primary,Backdrop",
             "EnableUserData" to "true"
         )
     }

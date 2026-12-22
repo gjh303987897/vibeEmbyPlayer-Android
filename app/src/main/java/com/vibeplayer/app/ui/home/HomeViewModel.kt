@@ -2,31 +2,32 @@ package com.vibeplayer.app.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vibeplayer.app.data.local.datastore.SettingsDataStore
 import com.vibeplayer.app.data.repository.ActiveSessionManager
 import com.vibeplayer.app.data.repository.MediaServerRepository
-import com.vibeplayer.app.data.local.datastore.SettingsDataStore
 import com.vibeplayer.app.model.HomeLayout
-import com.vibeplayer.app.model.ServiceType
-import com.vibeplayer.app.security.PrivacyManager
 import com.vibeplayer.app.model.MediaItem
 import com.vibeplayer.app.model.MediaLibrary
+import com.vibeplayer.app.model.ServiceType
+import com.vibeplayer.app.security.PrivacyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val serverId: String = "",
     val serverName: String = "",
+    val serviceType: ServiceType = ServiceType.EMBY,
     val continueWatching: List<MediaItem> = emptyList(),
     val libraries: List<MediaLibrary> = emptyList(),
     val suggestedSeries: List<MediaItem> = emptyList(),
@@ -48,6 +49,8 @@ class HomeViewModel @Inject constructor(
         if (session?.server?.serviceType == ServiceType.JELLYFIN) prefs.jellyfinHomeLayout else prefs.embyHomeLayout
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeLayout.TRENDY)
 
+    private var loadJob: Job? = null
+
     init {
         viewModelScope.launch {
             privacyManager.privacyMode.collect { unlocked ->
@@ -65,35 +68,49 @@ class HomeViewModel @Inject constructor(
             _uiState.value = HomeUiState()
             return
         }
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(loading = true, error = null, serverId = session.server.id, serverName = session.server.name)
+                it.copy(
+                    loading = true,
+                    error = null,
+                    serverId = session.server.id,
+                    serverName = session.server.name,
+                    serviceType = session.server.serviceType
+                )
             }
             val client = repository.clientFor(session.server.serviceType)
             coroutineScope {
-                val continueDeferred = async { client.fetchContinueWatching(session, limit = 20) }
+                val continueDeferred = async { client.fetchContinueWatching(session, limit = 24) }
                 val librariesDeferred = async { client.fetchLibraries(session) }
                 val suggestionsDeferred = async { client.fetchSuggestedSeries(session, limit = 12) }
-                var firstError: Throwable? = null
+
                 val continueResult = continueDeferred.await()
                 val continueWatching: List<MediaItem> = continueResult.getOrDefault(emptyList())
-                if (firstError == null) firstError = continueResult.exceptionOrNull()
                 val librariesResult = librariesDeferred.await()
                 val libraries: List<MediaLibrary> = librariesResult.getOrDefault(emptyList())
-                if (firstError == null) firstError = librariesResult.exceptionOrNull()
                 val suggestedResult = suggestionsDeferred.await()
                 val suggested: List<MediaItem> = suggestedResult.getOrDefault(emptyList())
-                if (firstError == null) firstError = suggestedResult.exceptionOrNull()
+
+                // Match desktop client: recommendation failures fall back to continue watching
+                // without surfacing an error banner when primary rails loaded successfully.
+                val primaryError = continueResult.exceptionOrNull() ?: librariesResult.exceptionOrNull()
+                val error = when {
+                    primaryError != null && continueWatching.isEmpty() && libraries.isEmpty() ->
+                        primaryError.message ?: "Failed to load home"
+                    primaryError != null -> primaryError.message
+                    continueWatching.isEmpty() && libraries.isEmpty() && suggested.isEmpty() ->
+                        suggestedResult.exceptionOrNull()?.message
+                    else -> null
+                }
+
                 _uiState.update {
                     it.copy(
                         continueWatching = continueWatching,
                         libraries = libraries,
                         suggestedSeries = suggested,
                         loading = false,
-                        error = firstError?.message ?: if (
-                            firstError != null ||
-                            (continueWatching.isEmpty() && libraries.isEmpty() && suggested.isEmpty())
-                        ) "Failed to load home" else null
+                        error = error
                     )
                 }
             }

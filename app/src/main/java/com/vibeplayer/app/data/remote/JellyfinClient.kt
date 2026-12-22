@@ -72,8 +72,9 @@ class JellyfinClient @Inject constructor(
             "userId" to session.userId,
             "limit" to limit,
             "includeItemTypes" to "Movie,Episode",
-            "fields" to "PrimaryImageAspectRatio,Overview,Genres,People,DateCreated,RunTimeTicks,SeriesPrimaryImageTag,ParentId",
+            "fields" to "PrimaryImageAspectRatio,Overview,Genres,People,DateCreated,RunTimeTicks,CommunityRating,OfficialRating,BackdropImageTags,SeriesPrimaryImageTag,ParentId",
             "enableImages" to "true",
+            "enableImageTypes" to "Primary,Backdrop",
             "enableUserData" to "true"
         )
     }

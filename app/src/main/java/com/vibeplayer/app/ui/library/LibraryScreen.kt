@@ -1,7 +1,6 @@
 package com.vibeplayer.app.ui.library
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,19 +40,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.vibeplayer.app.R
 import com.vibeplayer.app.model.MediaItem
-import com.vibeplayer.app.ui.components.MediaPoster
 import com.vibeplayer.app.ui.components.AppMessageCard
+import com.vibeplayer.app.ui.components.MediaAccent
+import com.vibeplayer.app.ui.components.MediaPoster
+import com.vibeplayer.app.ui.components.WatchProgressBar
 import com.vibeplayer.app.ui.components.pressScale
 import com.vibeplayer.app.ui.navigation.Routes
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** Media library items grid with infinite scroll. */
+/** Media library items grid with adaptive columns and infinite scroll. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -86,10 +88,15 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(state.title) },
+                title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { navController.navigate(Routes.search(serverId)) }) {
+                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search))
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -101,7 +108,10 @@ fun LibraryScreen(
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when {
                 state.initialLoading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    CircularProgressIndicator(
+                        color = MediaAccent,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
                 state.error != null && state.items.isEmpty() -> {
                     AppMessageCard(
@@ -113,11 +123,11 @@ fun LibraryScreen(
                 }
                 else -> {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Adaptive(minSize = 108.dp),
                         state = gridState,
-                        contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         if (state.error != null) {
@@ -142,7 +152,7 @@ fun LibraryScreen(
                         if (state.loadingMore) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
+                                    CircularProgressIndicator(color = MediaAccent)
                                 }
                             }
                         }
@@ -156,23 +166,50 @@ fun LibraryScreen(
 @Composable
 private fun MediaGridItem(item: MediaItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
+    val subtitle = listOfNotNull(
+        item.productionYear.takeIf { it.isNotBlank() },
+        item.communityRating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+    ).joinToString(" · ")
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .pressScale(interactionSource)
             .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
     ) {
-        MediaPoster(
-            url = item.imageUrl,
-            token = item.imageToken,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-        )
-        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            MediaPoster(
+                url = item.imageUrl,
+                token = item.imageToken,
+                cornerRadius = 10,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (item.playedPercentage > 0.0) {
+                WatchProgressBar(
+                    percentage = item.playedPercentage,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
         Text(
             text = item.name,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

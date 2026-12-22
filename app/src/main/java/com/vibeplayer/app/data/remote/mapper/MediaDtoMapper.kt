@@ -21,7 +21,7 @@ object MediaDtoMapper {
             collectionType = collectionType,
             itemType = collectionType.ifEmpty { itemType },
             imageTag = dto.primaryImageTagValue,
-            imageUrl = primaryImageUrl(baseUrl, dto.itemId, dto.primaryImageTagValue, "", 420),
+            imageUrl = primaryImageUrl(baseUrl, dto.itemId, dto.primaryImageTagValue, "", 640),
             imageToken = token,
             childCount = dto.ChildCount ?: 0
         )
@@ -41,6 +41,10 @@ object MediaDtoMapper {
 
         val userData = dto.UserData
         val runTimeTicks = dto.RunTimeTicks ?: 0L
+
+        val mappedPeople = (dto.People ?: emptyList())
+            .map { person(it, baseUrl, token) }
+            .filter { it.name.isNotEmpty() }
 
         return MediaItem(
             id = dto.itemId,
@@ -72,9 +76,8 @@ object MediaDtoMapper {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .joinToString(", "),
-            peopleList = (dto.People ?: emptyList())
-                .map { person(it, baseUrl, token) }
-                .filter { it.name.isNotEmpty() },
+            people = peopleText(mappedPeople),
+            peopleList = mappedPeople,
             seasonName = dto.SeasonName ?: "",
             indexNumber = dto.IndexNumber?.let { if (it >= 0) it.toString() else "" } ?: "",
             parentIndexNumber = dto.ParentIndexNumber?.let { if (it >= 0) it.toString() else "" } ?: "",

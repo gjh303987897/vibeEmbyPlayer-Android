@@ -2,12 +2,15 @@ package com.vibeplayer.app.ui.details
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vibeplayer.app.data.remote.MediaServerClient
 import com.vibeplayer.app.data.repository.ActiveSessionManager
 import com.vibeplayer.app.data.repository.MediaServerRepository
-import com.vibeplayer.app.security.PrivacyManager
 import com.vibeplayer.app.model.MediaItem
+import com.vibeplayer.app.model.UserSession
+import com.vibeplayer.app.security.PrivacyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,10 +22,29 @@ data class DetailsUiState(
     val seasons: List<MediaItem> = emptyList(),
     val selectedSeasonId: String = "",
     val episodes: List<MediaItem> = emptyList(),
+    val selectedEpisodeId: String = "",
     val loading: Boolean = false,
     val episodesLoading: Boolean = false,
     val error: String? = null
-)
+) {
+    /**
+     * Resolves the concrete playable item for the primary Play button:
+     * for a Series, targets the highlighted/resumable episode instead of the
+     * non-playable Series container itself.
+     */
+    val activePlaybackItem: MediaItem?
+        get() {
+            val current = item ?: return null
+            val isSeries = current.itemType.equals("Series", ignoreCase = true)
+            val isEpisode = current.itemType.equals("Episode", ignoreCase = true)
+            if (isSeries || isEpisode) {
+                episodes.firstOrNull { it.id == selectedEpisodeId }?.let { return it }
+                if (isEpisode) return current
+                return episodes.firstOrNull()
+            }
+            return current
+        }
+}
 
 @HiltViewModel
 class MediaDetailsViewModel @Inject constructor(
@@ -34,13 +56,18 @@ class MediaDetailsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DetailsUiState())
     val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+    private var seasonJob: Job? = null
+
     fun load(itemId: String) {
         val session = activeSessionManager.activeSession.value ?: return
         if (session.server.privateMode && !privacyManager.privacyMode.value) {
             _uiState.value = DetailsUiState(error = "Service is locked")
             return
         }
-        viewModelScope.launch {
+        loadJob?.cancel()
+        seasonJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
             val client = repository.clientFor(session.server.serviceType)
             val itemResult = client.fetchItemDetails(session, itemId)
@@ -51,19 +78,27 @@ class MediaDetailsViewModel @Inject constructor(
                 }
                 return@launch
             }
-            _uiState.update { it.copy(item = item, loading = false) }
-
             val isSeries = item.itemType.equals("Series", ignoreCase = true)
             val isEpisode = item.itemType.equals("Episode", ignoreCase = true)
+            _uiState.update {
+                it.copy(
+                    item = item,
+                    selectedEpisodeId = if (isEpisode) item.id else "",
+                    seasons = emptyList(),
+                    selectedSeasonId = "",
+                    episodes = emptyList(),
+                    loading = false
+                )
+            }
+
             if (isSeries || isEpisode) {
-                loadSeasons(session.server.serviceType, client, item)
+                loadSeasons(client, item)
             }
         }
     }
 
     private suspend fun loadSeasons(
-        serviceType: com.vibeplayer.app.model.ServiceType,
-        client: com.vibeplayer.app.data.remote.MediaServerClient,
+        client: MediaServerClient,
         item: MediaItem
     ) {
         val session = activeSessionManager.activeSession.value ?: return
@@ -84,33 +119,43 @@ class MediaDetailsViewModel @Inject constructor(
             it.copy(seasons = seasons, selectedSeasonId = selectedId)
         }
         if (selectedId.isNotEmpty()) {
-            loadEpisodes(session, client, seriesId, selectedId)
+            loadEpisodes(session, client, seriesId, selectedId, preferredEpisodeId = item.id)
         }
     }
 
     fun selectSeason(seasonId: String) {
         val session = activeSessionManager.activeSession.value ?: return
         val item = _uiState.value.item ?: return
-        viewModelScope.launch {
+        if (seasonId == _uiState.value.selectedSeasonId && _uiState.value.episodes.isNotEmpty()) return
+        seasonJob?.cancel()
+        seasonJob = viewModelScope.launch {
             _uiState.update { it.copy(selectedSeasonId = seasonId) }
             val client = repository.clientFor(session.server.serviceType)
             val seriesId = item.seriesId.ifEmpty { item.id }
-            loadEpisodes(session, client, seriesId, seasonId)
+            loadEpisodes(session, client, seriesId, seasonId, preferredEpisodeId = "")
         }
     }
 
+    fun selectEpisode(episodeId: String) {
+        _uiState.update { it.copy(selectedEpisodeId = episodeId) }
+    }
+
     private suspend fun loadEpisodes(
-        session: com.vibeplayer.app.model.UserSession,
-        client: com.vibeplayer.app.data.remote.MediaServerClient,
+        session: UserSession,
+        client: MediaServerClient,
         seriesId: String,
-        seasonId: String
+        seasonId: String,
+        preferredEpisodeId: String
     ) {
         _uiState.update { it.copy(episodesLoading = true) }
         val result = client.fetchSeasonEpisodes(session, seriesId, seasonId)
-        val episodes = result.getOrNull() ?: emptyList()
+        val episodes = (result.getOrNull() ?: emptyList())
+            .sortedWith(compareBy({ it.indexNumber.toIntOrNull() ?: Int.MAX_VALUE }, { it.name }))
+        val pickedEpisodeId = pickDefaultEpisodeId(episodes, preferredEpisodeId)
         _uiState.update {
             it.copy(
                 episodes = episodes,
+                selectedEpisodeId = pickedEpisodeId,
                 episodesLoading = false,
                 error = result.exceptionOrNull()?.message ?: if (result.isFailure) "Failed to load episodes" else null
             )
@@ -118,4 +163,12 @@ class MediaDetailsViewModel @Inject constructor(
     }
 
     fun retry(itemId: String) = load(itemId)
+}
+
+internal fun pickDefaultEpisodeId(episodes: List<MediaItem>, preferredId: String): String {
+    if (episodes.isEmpty()) return preferredId
+    if (preferredId.isNotBlank() && episodes.any { it.id == preferredId }) return preferredId
+    return episodes.firstOrNull { it.playbackPositionTicks > 0L }?.id
+        ?: episodes.firstOrNull { !it.played }?.id
+        ?: episodes.first().id
 }

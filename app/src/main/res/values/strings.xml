@@ -76,6 +76,14 @@
     <string name="continue_watching">Continue watching</string>
     <string name="libraries">Libraries</string>
     <string name="home_empty">Nothing to play here yet.</string>
+    <string name="refresh">Refresh</string>
+    <string name="view_details">View details</string>
+    <string name="watched_percent">Watched %1$d%%</string>
+    <string name="details_expand">Expand</string>
+    <string name="details_collapse">Collapse</string>
+    <string name="details_cast_crew">Cast &amp; Crew</string>
+    <string name="details_episodes">Episodes</string>
+    <string name="details_no_overview">No overview available.</string>
 
     <string name="history_replay">Replay</string>
     <string name="history_completed">Completed</string>
