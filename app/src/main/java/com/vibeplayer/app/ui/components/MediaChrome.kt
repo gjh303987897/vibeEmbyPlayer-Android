@@ -58,7 +58,11 @@ fun serviceBrandColor(serviceType: ServiceType): Color = when (serviceType) {
     ServiceType.WEBDAV -> Color(0xFF2F8FFF)
     ServiceType.IPTV -> Color(0xFFFF7A3D)
     ServiceType.LINK -> Color(0xFF6081F0)
+    ServiceType.NAVIDROME -> Color(0xFFFF526F)
 }
+
+fun navidromeAccentColor(darkTheme: Boolean): Color =
+    if (darkTheme) Color(0xFFFF526F) else Color(0xFFDB2650)
 
 /**
  * Translucent dark pill button floated over hero/detail artwork,

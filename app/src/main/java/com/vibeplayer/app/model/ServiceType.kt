@@ -6,7 +6,8 @@ enum class ServiceType {
     JELLYFIN,
     IPTV,
     WEBDAV,
-    LINK;
+    LINK,
+    NAVIDROME;
 
     val displayName: String
         get() = when (this) {
@@ -15,6 +16,7 @@ enum class ServiceType {
             IPTV -> "IPTV"
             WEBDAV -> "WebDAV"
             LINK -> "Link"
+            NAVIDROME -> "Navidrome"
         }
 
     companion object {
@@ -23,6 +25,7 @@ enum class ServiceType {
             "IPTV" -> IPTV
             "WebDAV" -> WEBDAV
             "Link" -> LINK
+            "Navidrome" -> NAVIDROME
             else -> EMBY
         }
     }

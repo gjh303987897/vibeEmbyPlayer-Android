@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Card
@@ -305,6 +306,7 @@ private fun PlaybackSource.historyIcon(): ImageVector = when (this) {
     PlaybackSource.IPTV -> Icons.Outlined.LiveTv
     PlaybackSource.LOCAL -> Icons.Outlined.Folder
     PlaybackSource.LINK -> Icons.Outlined.Link
+    PlaybackSource.NAVIDROME -> Icons.Outlined.MusicNote
 }
 
 @Composable

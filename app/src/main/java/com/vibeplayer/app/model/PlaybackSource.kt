@@ -10,6 +10,7 @@ enum class PlaybackSource(val label: String) {
     WEBDAV("WebDAV"),
     LOCAL("Local"),
     LINK("Link"),
+    NAVIDROME("Navidrome"),
     UNKNOWN("Unknown");
 
     companion object {
@@ -20,6 +21,7 @@ enum class PlaybackSource(val label: String) {
             "WebDAV" -> WEBDAV
             "Local" -> LOCAL
             "Link" -> LINK
+            "Navidrome" -> NAVIDROME
             else -> UNKNOWN
         }
 
@@ -29,6 +31,7 @@ enum class PlaybackSource(val label: String) {
             ServiceType.IPTV -> IPTV
             ServiceType.WEBDAV -> WEBDAV
             ServiceType.LINK -> LINK
+            ServiceType.NAVIDROME -> NAVIDROME
         }
     }
 }

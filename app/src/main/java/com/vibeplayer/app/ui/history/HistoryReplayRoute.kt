@@ -19,6 +19,6 @@ internal fun historyReplayRoute(entry: PlaybackHistoryEntry, showPrivate: Boolea
             }
         PlaybackSource.LOCAL -> Routes.localPlayer(entry.replayTarget)
         PlaybackSource.LINK -> Routes.linkPlayer(entry.replayTarget, entry.serviceId.ifBlank { Routes.LEGACY_LINK_SERVICE_ID })
-        PlaybackSource.UNKNOWN -> null
+        PlaybackSource.NAVIDROME, PlaybackSource.UNKNOWN -> null
     }
 }

@@ -151,7 +151,12 @@ private fun ServerAddressFields(
                     onHostChange(normalized.removePrefix("http://").removePrefix("https://"))
                 },
                 label = { Text(stringResource(R.string.server_host)) },
-                placeholder = { Text("example.com/dav") },
+                placeholder = {
+                    Text(
+                        if (serviceType == ServiceType.NAVIDROME) "music.example.org/navidrome"
+                        else "example.com/dav"
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 singleLine = true,
                 enabled = enabled,
@@ -215,10 +220,13 @@ fun AddServerDialog(
     var trustSelfSignedCertificate by remember { mutableStateOf(false) }
     var privateMode by remember { mutableStateOf(false) }
     var type by remember { mutableStateOf(ServiceType.EMBY) }
-    val needsConnection = type == ServiceType.EMBY || type == ServiceType.JELLYFIN || type == ServiceType.WEBDAV
+    val needsConnection = type == ServiceType.EMBY || type == ServiceType.JELLYFIN ||
+        type == ServiceType.WEBDAV || type == ServiceType.NAVIDROME
     val validAddress = !needsConnection || buildServerBaseUrl(scheme, host, port) != null
-    val canSave = if (needsConnection) validAddress && username.isNotBlank() && password.isNotBlank() && (scheme == "https" || allowInsecureHttp)
-    else name.isNotBlank()
+    val canSave = if (needsConnection) {
+        val passwordOk = type == ServiceType.NAVIDROME || password.isNotBlank()
+        validAddress && username.isNotBlank() && passwordOk && (scheme == "https" || allowInsecureHttp)
+    } else name.isNotBlank()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -373,7 +381,7 @@ fun AddServerDialog(
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            if (type == ServiceType.EMBY || type == ServiceType.JELLYFIN) {
+                            if (type == ServiceType.EMBY || type == ServiceType.JELLYFIN || type == ServiceType.NAVIDROME) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().toggleable(
                                         value = savePassword,
@@ -456,7 +464,8 @@ fun EditServerDialog(
 
     val isCredentialServer = server.serviceType == ServiceType.EMBY ||
         server.serviceType == ServiceType.JELLYFIN ||
-        server.serviceType == ServiceType.WEBDAV
+        server.serviceType == ServiceType.WEBDAV ||
+        server.serviceType == ServiceType.NAVIDROME
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -522,7 +531,9 @@ fun EditServerDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (server.serviceType == ServiceType.EMBY || server.serviceType == ServiceType.JELLYFIN) {
+                    if (server.serviceType == ServiceType.EMBY || server.serviceType == ServiceType.JELLYFIN ||
+    server.serviceType == ServiceType.NAVIDROME
+) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -692,7 +703,9 @@ fun LoginDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (server.serviceType == ServiceType.EMBY || server.serviceType == ServiceType.JELLYFIN) {
+                if (server.serviceType == ServiceType.EMBY || server.serviceType == ServiceType.JELLYFIN ||
+    server.serviceType == ServiceType.NAVIDROME
+) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically

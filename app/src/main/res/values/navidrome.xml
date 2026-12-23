@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="music_library">Library</string>
+    <string name="music_newest">Listen Now</string>
+    <string name="music_frequent">Most Played</string>
+    <string name="music_albums">Albums</string>
+    <string name="music_artists">Artists</string>
+    <string name="music_favorites">Favorites</string>
+    <string name="music_playlists">Playlists</string>
+    <string name="music_search">Search</string>
+    <string name="music_album">Album</string>
+    <string name="music_artist">Artist</string>
+    <string name="music_playlist">Playlist</string>
+    <string name="music_featured">NEWLY ADDED ALBUM</string>
+    <string name="music_recent">Recently Added</string>
+    <string name="music_tracks">Tracks</string>
+    <string name="music_find">Search artists, albums, songs</string>
+    <string name="music_open_album">View Album</string>
+    <string name="music_shuffle">Shuffle</string>
+    <string name="music_empty">Nothing in this section yet.</string>
+    <string name="music_no_results">No matching music found.</string>
+    <string name="music_prev_page">Previous</string>
+    <string name="music_next_page">Next</string>
+    <string name="music_star">Add to Favorites</string>
+    <string name="music_unstar">Remove from Favorites</string>
+    <string name="music_queue">Play Queue</string>
+    <string name="music_lyrics">Lyrics</string>
+    <string name="music_lyrics_loading">Loading lyrics…</string>
+    <string name="music_lyrics_empty">No lyrics available</string>
+    <string name="music_lyrics_error">Could not load lyrics</string>
+    <string name="music_follow_lyrics">Back to current lyric</string>
+    <string name="music_exit_player">Exit</string>
+    <string name="music_mode_sequential">Play in Order</string>
+    <string name="music_mode_shuffle">Shuffle</string>
+    <string name="music_mode_repeat_all">Repeat All</string>
+    <string name="music_mode_repeat_one">Repeat One</string>
+    <string name="music_auth_failed">Sign-in failed. Check your Navidrome username and password.</string>
+    <string name="music_network_failed">Could not connect to the Navidrome server.</string>
+    <string name="music_invalid_response">The Navidrome server returned an unexpected response.</string>
+    <plurals name="music_track_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="music_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+</resources>

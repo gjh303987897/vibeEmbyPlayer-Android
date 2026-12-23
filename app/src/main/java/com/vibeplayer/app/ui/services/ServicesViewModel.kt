@@ -3,9 +3,13 @@ package com.vibeplayer.app.ui.services
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vibeplayer.app.data.remote.navidrome.NavidromeApiResult
+import com.vibeplayer.app.data.remote.navidrome.NavidromeClient
+import com.vibeplayer.app.data.remote.navidrome.NavidromeErrorKind
 import com.vibeplayer.app.data.repository.ActiveSessionManager
 import com.vibeplayer.app.data.repository.IptvRepository
 import com.vibeplayer.app.data.repository.MediaServerRepository
+import com.vibeplayer.app.data.repository.NavidromeSessionManager
 import com.vibeplayer.app.data.repository.WebDavRepository
 import com.vibeplayer.app.data.local.datastore.SettingsDataStore
 import com.vibeplayer.app.security.PrivacyManager
@@ -92,6 +96,8 @@ class ServicesViewModel @Inject constructor(
     private val activeSessionManager: ActiveSessionManager,
     private val webDavRepository: WebDavRepository,
     private val iptvRepository: IptvRepository,
+    private val navidromeClient: NavidromeClient,
+    private val navidromeSessions: NavidromeSessionManager,
     private val privacyManager: PrivacyManager,
     settings: SettingsDataStore
 ) : ViewModel() {
@@ -149,6 +155,7 @@ class ServicesViewModel @Inject constructor(
                     hasSession = when (server.serviceType) {
                         ServiceType.EMBY,
                         ServiceType.JELLYFIN -> repository.hasSession(server)
+                        ServiceType.NAVIDROME -> navidromeSessions.hasActivePassword(server.id)
                         else -> true
                     },
                     hasSavedPassword = repository.hasSavedPassword(server)
@@ -200,7 +207,8 @@ class ServicesViewModel @Inject constructor(
         if (addInFlight) return
         val requiresAddress = form.serviceType == ServiceType.EMBY ||
             form.serviceType == ServiceType.JELLYFIN ||
-            form.serviceType == ServiceType.WEBDAV
+            form.serviceType == ServiceType.WEBDAV ||
+            form.serviceType == ServiceType.NAVIDROME
         val baseUrl = if (requiresAddress) {
             buildServerBaseUrl(form.scheme, form.host, form.port)
         } else {
@@ -278,6 +286,29 @@ class ServicesViewModel @Inject constructor(
                         // reflect one-tap entry immediately.
                         if (loginResult.isSuccess) refreshItems()
                     }
+                    ServiceType.NAVIDROME -> {
+                        if (password.isBlank()) {
+                            finish(keepDialogOpen = false)
+                            _uiState.update { it.copy(lastLoggedInServerId = config.id) }
+                        } else {
+                            val ping = navidromeClient.ping(config, password)
+                            val ok = ping is NavidromeApiResult.Ok
+                            if (ok) {
+                                navidromeSessions.putPassword(config.id, password)
+                                if (config.autoLogin && !repository.savePassword(config, password)) {
+                                    passwordWarning = true
+                                }
+                            }
+                            finish(keepDialogOpen = false)
+                            _uiState.update {
+                                it.copy(
+                                    lastLoggedInServerId = if (ok) config.id else null,
+                                    errorMessage = if (ok) null else navidromeErrorText(ping as NavidromeApiResult.Error)
+                                )
+                            }
+                            if (ok) refreshItems()
+                        }
+                    }
                     ServiceType.WEBDAV -> {
                         webDavRepository.saveCredentials(config, password)
                         finish(keepDialogOpen = false)
@@ -313,6 +344,35 @@ class ServicesViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, errorMessage = null) }
             try {
+                if (server.serviceType == ServiceType.NAVIDROME) {
+                    val ping = navidromeClient.ping(server, password)
+                    val ok = ping is NavidromeApiResult.Ok
+                    if (ok) {
+                        navidromeSessions.putPassword(server.id, password)
+                        if (persistPassword && password.isNotBlank() &&
+                            !repository.savePassword(server, password)
+                        ) {
+                            passwordWarning = true
+                        } else if (!persistPassword) {
+                            repository.clearSavedPassword(server)
+                        }
+                        if (persistPassword != server.autoLogin) {
+                            repository.updateServer(server.copy(autoLogin = persistPassword))
+                        }
+                        refreshItems()
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            loading = false,
+                            lastLoggedInServerId = if (ok) server.id else null,
+                            navigationServerId = if (ok && pendingEntryServerId == server.id) server.id else null,
+                            enteringServerId = if (pendingEntryServerId == server.id) null else state.enteringServerId,
+                            errorMessage = if (ok) null else navidromeErrorText(ping as NavidromeApiResult.Error)
+                        )
+                    }
+                    if (pendingEntryServerId == server.id) pendingEntryServerId = null
+                    return@launch
+                }
                 val result = repository.login(server, password)
                 if (result.isSuccess) {
                     activeSessionManager.setActiveSession(result.getOrNull())
@@ -385,6 +445,15 @@ class ServicesViewModel @Inject constructor(
      * Returns true when the session is usable and the caller may navigate home.
      */
     fun openServer(server: ServerConfig): Boolean {
+        if (server.serviceType == ServiceType.NAVIDROME) {
+            if (navidromeSessions.hasActivePassword(server.id)) return true
+            val saved = repository.savedPassword(server)
+            if (!saved.isNullOrEmpty() && server.autoLogin) {
+                navidromeSessions.putPassword(server.id, saved)
+                return true
+            }
+            return false
+        }
         if (server.serviceType != ServiceType.EMBY && server.serviceType != ServiceType.JELLYFIN) {
             return true
         }
@@ -405,7 +474,9 @@ class ServicesViewModel @Inject constructor(
             _uiState.update { it.copy(navigationServerId = server.id, enteringServerId = null) }
             return
         }
-        if (server.serviceType == ServiceType.EMBY || server.serviceType == ServiceType.JELLYFIN) {
+        if (server.serviceType == ServiceType.EMBY || server.serviceType == ServiceType.JELLYFIN ||
+            server.serviceType == ServiceType.NAVIDROME
+        ) {
             val saved = repository.savedPassword(server)
             if (!saved.isNullOrEmpty()) {
                 pendingEntryServerId = server.id
@@ -430,6 +501,9 @@ class ServicesViewModel @Inject constructor(
         viewModelScope.launch {
             repository.logout(server)
             repository.removeServer(server.id)
+            if (server.serviceType == ServiceType.NAVIDROME) {
+                navidromeSessions.clear(server.id)
+            }
             if (server.serviceType == ServiceType.IPTV) {
                 iptvRepository.deleteServiceData(server.id)
             }
@@ -454,7 +528,8 @@ class ServicesViewModel @Inject constructor(
         _uiState.update { it.copy(savingServerId = server.id, lastEditedServerId = null, errorMessage = null) }
         val requiresAddress = server.serviceType == ServiceType.EMBY ||
             server.serviceType == ServiceType.JELLYFIN ||
-            server.serviceType == ServiceType.WEBDAV
+            server.serviceType == ServiceType.WEBDAV ||
+            server.serviceType == ServiceType.NAVIDROME
         val baseUrl = if (requiresAddress) {
             buildServerBaseUrl(form.scheme, form.host, form.port)
         } else {
@@ -471,7 +546,8 @@ class ServicesViewModel @Inject constructor(
             return
         }
         val credentialServer = server.serviceType == ServiceType.EMBY ||
-            server.serviceType == ServiceType.JELLYFIN
+            server.serviceType == ServiceType.JELLYFIN ||
+            server.serviceType == ServiceType.NAVIDROME
         viewModelScope.launch {
             try {
                 // Save the password before the services list updates so that when the
@@ -486,6 +562,9 @@ class ServicesViewModel @Inject constructor(
                     }
                 } else if (credentialServer && !savePassword) {
                     repository.clearSavedPassword(server)
+                }
+                if (server.serviceType == ServiceType.NAVIDROME && password.isNotBlank()) {
+                    navidromeSessions.putPassword(server.id, password)
                 }
                 repository.updateServer(
                     server.copy(
@@ -536,6 +615,14 @@ class ServicesViewModel @Inject constructor(
             val moved = servers.removeAt(from)
             servers.add(to, moved)
             viewModelScope.launch { repository.reorderServices(servers) }
+        }
+    }
+
+    private fun navidromeErrorText(error: NavidromeApiResult.Error): String = when (error.kind) {
+        NavidromeErrorKind.AUTH -> context.getString(com.vibeplayer.app.R.string.music_auth_failed)
+        NavidromeErrorKind.NETWORK -> context.getString(com.vibeplayer.app.R.string.music_network_failed)
+        NavidromeErrorKind.INVALID -> error.message.ifBlank {
+            context.getString(com.vibeplayer.app.R.string.music_invalid_response)
         }
     }
 }

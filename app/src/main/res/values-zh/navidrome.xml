@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="music_library">资料库</string>
+    <string name="music_newest">现在就听</string>
+    <string name="music_frequent">常听专辑</string>
+    <string name="music_albums">专辑</string>
+    <string name="music_artists">艺术家</string>
+    <string name="music_favorites">我的收藏</string>
+    <string name="music_playlists">播放列表</string>
+    <string name="music_search">搜索</string>
+    <string name="music_album">专辑</string>
+    <string name="music_artist">艺术家</string>
+    <string name="music_playlist">播放列表</string>
+    <string name="music_featured">新入库专辑</string>
+    <string name="music_recent">最近添加</string>
+    <string name="music_tracks">歌曲</string>
+    <string name="music_find">搜索艺术家、专辑、歌曲</string>
+    <string name="music_open_album">查看专辑</string>
+    <string name="music_shuffle">随机播放</string>
+    <string name="music_empty">当前分类暂无内容。</string>
+    <string name="music_no_results">未找到匹配的音乐。</string>
+    <string name="music_prev_page">上一页</string>
+    <string name="music_next_page">下一页</string>
+    <string name="music_star">收藏</string>
+    <string name="music_unstar">取消收藏</string>
+    <string name="music_queue">播放队列</string>
+    <string name="music_lyrics">歌词</string>
+    <string name="music_lyrics_loading">正在加载歌词…</string>
+    <string name="music_lyrics_empty">暂无歌词</string>
+    <string name="music_lyrics_error">歌词加载失败</string>
+    <string name="music_follow_lyrics">回到当前歌词</string>
+    <string name="music_exit_player">退出</string>
+    <string name="music_mode_sequential">顺序播放</string>
+    <string name="music_mode_shuffle">随机播放</string>
+    <string name="music_mode_repeat_all">列表循环</string>
+    <string name="music_mode_repeat_one">单曲循环</string>
+    <string name="music_auth_failed">登录失败，请检查 Navidrome 用户名和密码。</string>
+    <string name="music_network_failed">无法连接到 Navidrome 服务器。</string>
+    <string name="music_invalid_response">Navidrome 服务器返回了无效响应。</string>
+    <plurals name="music_track_count">
+        <item quantity="other">%1$d 首歌曲</item>
+    </plurals>
+    <plurals name="music_album_count">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
+</resources>

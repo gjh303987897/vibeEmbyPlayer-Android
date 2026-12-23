@@ -60,6 +60,7 @@ import com.vibeplayer.app.ui.iptv.IptvHomeScreen
 import com.vibeplayer.app.ui.iptv.IptvPlayerScreen
 import com.vibeplayer.app.ui.local.LocalBrowseScreen
 import com.vibeplayer.app.ui.local.LocalPlayerScreen
+import com.vibeplayer.app.ui.navidrome.NavidromeScreen
 import com.vibeplayer.app.ui.tssl.TsslManagerScreen
 
 enum class TopLevelDestination(
@@ -351,6 +352,15 @@ fun VibePlayerNavHost(
 
             composable(Routes.TSSL_HOME) {
                 TsslManagerScreen(navController = navController)
+            }
+
+            composable(
+                route = Routes.NAVIDROME_HOME,
+                arguments = listOf(navArgument("serverId") { type = NavType.StringType })
+            ) { entry ->
+                entry.arguments?.getString("serverId")?.let { serverId ->
+                    NavidromeScreen(serverId = serverId, navController = navController)
+                }
             }
 
             composable(

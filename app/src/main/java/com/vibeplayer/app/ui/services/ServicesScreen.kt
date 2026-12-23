@@ -123,6 +123,7 @@ fun ServicesScreen(
                 ServiceType.WEBDAV -> navController.navigate(Routes.webdavBrowse(serverId))
                 ServiceType.IPTV -> navController.navigate(Routes.iptvHome(serverId))
                 ServiceType.LINK -> navController.navigate(Routes.linkHome(serverId))
+                ServiceType.NAVIDROME -> navController.navigate(Routes.navidromeHome(serverId))
             }
         }
         viewModel.consumeNavigation()
@@ -362,8 +363,14 @@ private fun ServiceCard(
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
             Column(Modifier.fillMaxWidth().padding((16 * factor).dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(item.server.serviceType.pickerIcon, null, tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size((40 * factor).dp))
+                    Icon(
+                        item.server.serviceType.pickerIcon,
+                        null,
+                        tint = if (item.server.serviceType == ServiceType.NAVIDROME) {
+                            com.vibeplayer.app.ui.components.serviceBrandColor(ServiceType.NAVIDROME)
+                        } else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size((40 * factor).dp)
+                    )
                     Spacer(Modifier.width((16 * factor).dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.server.name, style = MaterialTheme.typography.titleMedium)

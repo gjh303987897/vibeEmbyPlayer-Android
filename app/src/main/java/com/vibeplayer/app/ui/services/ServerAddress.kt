@@ -17,6 +17,7 @@ data class ServerAddressParts(
 fun defaultServerPort(serviceType: ServiceType, scheme: String): String = when (serviceType) {
     ServiceType.EMBY, ServiceType.JELLYFIN ->
         if (scheme.equals("https", ignoreCase = true)) "8920" else "8096"
+    ServiceType.NAVIDROME -> if (scheme.equals("https", ignoreCase = true)) "443" else "4533"
     ServiceType.WEBDAV -> if (scheme.equals("https", ignoreCase = true)) "443" else "80"
     else -> if (scheme.equals("https", ignoreCase = true)) "443" else "80"
 }

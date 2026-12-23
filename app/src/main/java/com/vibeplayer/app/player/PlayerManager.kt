@@ -83,7 +83,8 @@ private data class PlaybackRequest(
     val subtitles: List<SubtitleConfiguration>,
     val hlsVariant: HlsVariant?,
     val networkByteCounter: (() -> Long)?,
-    val interruptPendingReads: (() -> Unit)?
+    val interruptPendingReads: (() -> Unit)?,
+    val audioOnly: Boolean = false
 )
 
 private data class DecoderRestore(
@@ -586,7 +587,8 @@ class PlayerManager @Inject constructor(
         networkByteCounter: (() -> Long)? = null,
         interruptPendingReads: (() -> Unit)? = null,
         preserveSessionControls: Boolean = preserveManualSubtitles,
-        allowInsecureHttp: Boolean = false
+        allowInsecureHttp: Boolean = false,
+        audioOnly: Boolean = false
     ) {
         speedGovernor.reset(android.os.SystemClock.elapsedRealtime())
         if (!preserveSessionControls) lastSpeed = requestedSpeed
@@ -617,7 +619,7 @@ class PlayerManager @Inject constructor(
         decoderRestore = null
         playWhenPrepared = playWhenReady && !(preserveSessionControls && sleepTimerState.value.expired)
         currentRequest = PlaybackRequest(url, title, subtitle, headers.toMap(), trustSelfSignedCertificate,
-            allowInsecureHttp, privatePlayback, subtitleConfigurations, hlsVariant, networkByteCounter, interruptPendingReads)
+            allowInsecureHttp, privatePlayback, subtitleConfigurations, hlsVariant, networkByteCounter, interruptPendingReads, audioOnly)
         stopPositionTicker()
         subtitleJob?.cancel()
         subtitleCues = emptyList()
@@ -644,12 +646,16 @@ class PlayerManager @Inject constructor(
         updateDiagnosticsMonitoring()
         preparationJob = scope.launch {
             preferencesReady.await()
-            // CPU rendering connects the old BufferQueue until its Surface is destroyed.
-            // Wait for the view to supply a fresh Surface before MediaCodec can configure it.
-            // A new source may supersede a pending replacement, or arrive before
-            // the initial view. Never prepare a video against IJK's dummy output.
-            if (boundHolder == null && surfaceReady == null) surfaceReady = CompletableDeferred()
-            surfaceReady?.await()
+            if (!audioOnly) {
+                // CPU rendering connects the old BufferQueue until its Surface is destroyed.
+                // Wait for the view to supply a fresh Surface before MediaCodec can configure it.
+                // A new source may supersede a pending replacement, or arrive before
+                // the initial view. Never prepare a video against IJK's dummy output.
+                if (boundHolder == null && surfaceReady == null) surfaceReady = CompletableDeferred()
+                surfaceReady?.await()
+            } else {
+                player.setDisplay(null)
+            }
             try {
                 val remoteUrl = url.toHttpUrlOrNull()
                 val sourceUrl = if (remoteUrl != null && (remoteUrl.host != "127.0.0.1" || hlsVariant != null)) {
@@ -661,18 +667,23 @@ class PlayerManager @Inject constructor(
                     // Each new loopback proxy has a new port; discard the preceding session's entry.
                     player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "dns_cache_clear", 1L)
                 }
-                player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos",
-                    if (_preferences.value.videoDecodeMode == VideoDecodeMode.HARDWARE) 1L else 0L)
-                Log.i("PlayerManager", "Preparing video (mode=${_preferences.value.videoDecodeMode}, startMs=$startPositionMs)")
-                player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1L)
-                player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1L)
-                player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "subtitle", 1L)
+                if (audioOnly) {
+                    player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "vn", 1L)
+                } else {
+                    player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "vn", 0L)
+                    player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos",
+                        if (_preferences.value.videoDecodeMode == VideoDecodeMode.HARDWARE) 1L else 0L)
+                    player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1L)
+                    player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1L)
+                    player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "subtitle", 1L)
+                }
+                Log.i("PlayerManager", "Preparing ${if (audioOnly) "audio" else "video"} (mode=${_preferences.value.videoDecodeMode}, startMs=$startPositionMs)")
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", 1L)
                 // Keep high-frame-rate sources intact; discard only frames that miss their deadline.
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-fps", -1L)
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L)
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0L)
-                player.setScreenOnWhilePlaying(true)
+                player.setScreenOnWhilePlaying(!audioOnly)
                 player.setVolume(audioFocus.volumeMultiplier, audioFocus.volumeMultiplier)
                 _state.update { it.copy(buffering = true) }
                 player.setDataSource(context, Uri.parse(sourceUrl), emptyMap())
@@ -706,7 +717,7 @@ class PlayerManager @Inject constructor(
             request.trustSelfSignedCertificate, request.privatePlayback, request.subtitles,
             request.hlsVariant, restore.playWhenReady, preserveManualSubtitles = true,
             networkByteCounter = request.networkByteCounter, interruptPendingReads = request.interruptPendingReads,
-            allowInsecureHttp = request.allowInsecureHttp)
+            allowInsecureHttp = request.allowInsecureHttp, audioOnly = request.audioOnly)
         downloadedBytes.addAndGet(carriedBytes)
         decoderRestore = restore
         restoringPausedSurface = restoreSurface && !restore.playWhenReady

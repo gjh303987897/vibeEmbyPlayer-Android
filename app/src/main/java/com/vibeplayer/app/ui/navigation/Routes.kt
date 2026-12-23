@@ -20,6 +20,7 @@ object Routes {
     const val LOCAL_HOME = "localHome"
     const val LOCAL_PLAYER = "localPlayer/{url}"
     const val TSSL_HOME = "tsslHome"
+    const val NAVIDROME_HOME = "navidrome/{serverId}"
 
     fun home(serverId: String) = "home/$serverId"
     fun library(serverId: String, libraryId: String) = "library/$serverId/$libraryId"
@@ -84,4 +85,5 @@ object Routes {
     }.getOrNull()
 
     fun tsslHome() = TSSL_HOME
+    fun navidromeHome(serverId: String) = "navidrome/$serverId"
 }

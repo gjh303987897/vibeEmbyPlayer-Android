@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,4 +25,5 @@ val ServiceType.pickerIcon: ImageVector
         ServiceType.WEBDAV -> Icons.Outlined.Cloud
         ServiceType.IPTV -> Icons.Outlined.LiveTv
         ServiceType.LINK -> Icons.Outlined.Link
+        ServiceType.NAVIDROME -> Icons.Outlined.MusicNote
     }
