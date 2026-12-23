@@ -54,6 +54,7 @@ data class NavidromeUiState(
     val tiles: List<NavidromeItem> = emptyList(),
     val songs: List<NavidromeItem> = emptyList(),
     val pageNumber: Int = 1,
+    val pageVersion: Long = 0L,
     val hasMore: Boolean = false,
     val canGoBackInLibrary: Boolean = false,
     val busy: Boolean = false,
@@ -250,6 +251,7 @@ class NavidromeViewModel @Inject constructor(
             it.copy(
                 tiles = slice,
                 pageNumber = nextOffset / PAGE_SIZE + 1,
+                pageVersion = it.pageVersion + 1,
                 hasMore = nextOffset + PAGE_SIZE < localTiles.size
             )
         }
@@ -639,6 +641,7 @@ class NavidromeViewModel @Inject constructor(
                             tiles = parsed.tiles,
                             songs = parsed.songs,
                             pageNumber = parsed.normalizedLocation.offset / PAGE_SIZE + 1,
+                            pageVersion = it.pageVersion + 1,
                             hasMore = parsed.hasMore,
                             canGoBackInLibrary = history.isNotEmpty(),
                             busy = false,

@@ -1188,7 +1188,7 @@ class PlayerManager @Inject constructor(
                 updateDerived()
                 adaptSpeedToDecoder()
                 updateSubtitleText(_state.value.positionMs)
-                delay(500)
+                delay(if (currentRequest?.audioOnly == true) 150L else 500L)
             }
         }
     }

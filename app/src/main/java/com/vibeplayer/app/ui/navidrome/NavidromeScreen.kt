@@ -21,12 +21,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -597,9 +601,18 @@ private fun NavidromeContentBody(
 ) {
     val gutter = if (isCompactPhone) 16.dp else 24.dp
     val gridColumns = computeMusicGridColumns(contentWidth - gutter * 2)
-    val bottomExtra = if (state.playbackActive && !state.playerExpanded) 104.dp else 28.dp
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomExtra = (if (state.playbackActive && !state.playerExpanded) 104.dp else 28.dp) + navBottom
+    val listState = rememberLazyListState()
+
+    // Always start at the top when entering a section, opening an album/artist/playlist,
+    // searching, or turning pages (avoids LazyColumn scroll-anchoring to bottom items).
+    LaunchedEffect(state.pageVersion) {
+        listState.scrollToItem(0)
+    }
 
     LazyColumn(
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(
             start = gutter,
@@ -777,10 +790,6 @@ private fun NavidromeContentBody(
                     }
                 }
             }
-        }
-
-        item(key = "bottom-nav-insets") {
-            Spacer(Modifier.navigationBarsPadding())
         }
     }
 }

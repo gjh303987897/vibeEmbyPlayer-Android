@@ -1,18 +1,34 @@
 package com.vibeplayer.app.ui.navidrome
 
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,9 +89,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -84,8 +103,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -165,7 +189,9 @@ internal fun NavidromePlayerOverlay(
     )
 
     var activePanel by remember { mutableStateOf(AudioSidePanel.NONE) }
+    var lastSidePanel by remember { mutableStateOf(AudioSidePanel.LYRICS) }
     LaunchedEffect(activePanel) {
+        if (activePanel != AudioSidePanel.NONE) lastSidePanel = activePanel
         onLyricsVisibleChanged(activePanel == AudioSidePanel.LYRICS)
     }
     DisposableEffect(Unit) {
@@ -209,18 +235,18 @@ internal fun NavidromePlayerOverlay(
             )
 
             if (isWide) {
-                // Tablet / Landscape: 2-column layout matching QT screenshots 2 & 3.
+                // Tablet / Landscape: 2-column layout with smooth side-panel reveal & cross-slide.
+                val panelOpen = activePanel != AudioSidePanel.NONE
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 28.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .weight(if (activePanel == AudioSidePanel.NONE) 1f else 0.92f)
+                            .weight(1f)
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
@@ -240,115 +266,199 @@ internal fun NavidromePlayerOverlay(
                         )
                     }
 
-                    if (activePanel != AudioSidePanel.NONE) {
+                    AnimatedVisibility(
+                        visible = panelOpen,
+                        enter = expandHorizontally(
+                            expandFrom = Alignment.End,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) + slideInHorizontally(
+                            initialOffsetX = { it / 4 },
+                            animationSpec = tween(320, easing = FastOutSlowInEasing)
+                        ) + fadeIn(tween(260)),
+                        exit = shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
+                        ) + slideOutHorizontally(
+                            targetOffsetX = { it / 4 },
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(180))
+                    ) {
+                        val sideWidth = ((screenWidth - 84.dp) * 0.52f).coerceIn(320.dp, 540.dp)
                         Box(
                             modifier = Modifier
-                                .weight(1.08f)
+                                .padding(start = 28.dp)
+                                .width(sideWidth)
                                 .fillMaxHeight()
                         ) {
-                            when (activePanel) {
-                                AudioSidePanel.LYRICS -> SynchronizedLyricsPanel(
+                            AnimatedContent(
+                                targetState = lastSidePanel,
+                                transitionSpec = {
+                                    val dir = if (targetState == AudioSidePanel.QUEUE) 1 else -1
+                                    (slideInHorizontally(
+                                        initialOffsetX = { dir * (it / 5) },
+                                        animationSpec = tween(300, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(tween(260)) + scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                                    )) togetherWith (slideOutHorizontally(
+                                        targetOffsetX = { -dir * (it / 6) },
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(tween(180)) + scaleOut(
+                                        targetScale = 0.97f,
+                                        animationSpec = tween(200)
+                                    ))
+                                },
+                                label = "wideSidePanelSwitch"
+                            ) { panel ->
+                                when (panel) {
+                                    AudioSidePanel.LYRICS -> SynchronizedLyricsPanel(
+                                        state = state,
+                                        darkTheme = darkTheme,
+                                        isWide = true,
+                                        onSeekToLyric = onSeekToLyric,
+                                        onRetryLyrics = onRetryLyrics,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    AudioSidePanel.QUEUE -> PlayQueuePanel(
+                                        state = state,
+                                        darkTheme = darkTheme,
+                                        accent = accent,
+                                        onSelectTrack = onSelectQueueTrack,
+                                        onSetMode = onSetPlaybackMode,
+                                        onRequestCover = onRequestCover,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    AudioSidePanel.NONE -> Unit
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Phone Portrait: animated transitions between Cover, Lyrics, and Queue.
+                AnimatedContent(
+                    targetState = activePanel,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    transitionSpec = {
+                        val enterSpring = spring<androidx.compose.ui.unit.IntOffset>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                        when {
+                            // Opening Lyrics or Queue from Cover: glide upward + fade + slight scale-in
+                            initialState == AudioSidePanel.NONE -> {
+                                (slideInVertically(initialOffsetY = { it / 6 }, animationSpec = enterSpring) +
+                                    fadeIn(tween(260)) +
+                                    scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = FastOutSlowInEasing))) togetherWith
+                                    (slideOutVertically(targetOffsetY = { -it / 12 }, animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                        fadeOut(tween(180)) +
+                                        scaleOut(targetScale = 0.94f, animationSpec = tween(220)))
+                            }
+                            // Returning from Lyrics or Queue back to Cover: glide back down + cover blooms in
+                            targetState == AudioSidePanel.NONE -> {
+                                (slideInVertically(initialOffsetY = { -it / 12 }, animationSpec = enterSpring) +
+                                    fadeIn(tween(260)) +
+                                    scaleIn(initialScale = 0.94f, animationSpec = tween(280, easing = FastOutSlowInEasing))) togetherWith
+                                    (slideOutVertically(targetOffsetY = { it / 6 }, animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                        fadeOut(tween(180)) +
+                                        scaleOut(targetScale = 0.96f, animationSpec = tween(220)))
+                            }
+                            // Switching directly between Lyrics <-> Queue: smooth horizontal slide
+                            else -> {
+                                val dir = if (targetState == AudioSidePanel.QUEUE) 1 else -1
+                                (slideInHorizontally(initialOffsetX = { dir * (it / 4) }, animationSpec = enterSpring) +
+                                    fadeIn(tween(240))) togetherWith
+                                    (slideOutHorizontally(targetOffsetX = { -dir * (it / 5) }, animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                        fadeOut(tween(160)))
+                            }
+                        }
+                    },
+                    label = "phonePlayerPanelSwitch"
+                ) { panel ->
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        when (panel) {
+                            AudioSidePanel.NONE -> {
+                                Spacer(Modifier.weight(0.5f))
+                                MainCoverAndControls(
+                                    state = state,
+                                    track = track,
+                                    coverSize = minOf(screenWidth - 56.dp, screenHeight * 0.36f).coerceIn(190.dp, 320.dp),
+                                    darkTheme = darkTheme,
+                                    accent = accent,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onPrevious = onPrevious,
+                                    onNext = onNext,
+                                    onSeek = onSeek,
+                                    onVolumeChange = onVolumeChange,
+                                    onToggleFavorite = { onToggleFavorite(track) }
+                                )
+                                Spacer(Modifier.weight(0.7f))
+                                PhonePlayerBottomBar(
+                                    playbackMode = state.playbackMode,
+                                    activePanel = activePanel,
+                                    darkTheme = darkTheme,
+                                    onCycleMode = {
+                                        val modes = NavidromePlaybackMode.entries
+                                        val next = modes[(modes.indexOf(state.playbackMode) + 1) % modes.size]
+                                        onSetPlaybackMode(next)
+                                    },
+                                    onOpenLyrics = { activePanel = AudioSidePanel.LYRICS },
+                                    onOpenQueue = { activePanel = AudioSidePanel.QUEUE }
+                                )
+                            }
+                            AudioSidePanel.LYRICS -> {
+                                CompactNowPlayingHeader(
+                                    track = track,
+                                    coverFile = state.covers[track.coverId],
+                                    isPlaying = state.isPlaying,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onBackToCover = { activePanel = AudioSidePanel.NONE }
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                SynchronizedLyricsPanel(
                                     state = state,
                                     darkTheme = darkTheme,
+                                    isWide = false,
                                     onSeekToLyric = onSeekToLyric,
                                     onRetryLyrics = onRetryLyrics,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
                                 )
-                                AudioSidePanel.QUEUE -> PlayQueuePanel(
+                                Spacer(Modifier.height(8.dp))
+                                CompactSeekRow(
+                                    positionMs = state.positionMs,
+                                    durationMs = state.durationMs,
+                                    darkTheme = darkTheme,
+                                    onSeek = onSeek
+                                )
+                            }
+                            AudioSidePanel.QUEUE -> {
+                                CompactNowPlayingHeader(
+                                    track = track,
+                                    coverFile = state.covers[track.coverId],
+                                    isPlaying = state.isPlaying,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onBackToCover = { activePanel = AudioSidePanel.NONE }
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                PlayQueuePanel(
                                     state = state,
                                     darkTheme = darkTheme,
                                     accent = accent,
                                     onSelectTrack = onSelectQueueTrack,
                                     onSetMode = onSetPlaybackMode,
                                     onRequestCover = onRequestCover,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
                                 )
-                                AudioSidePanel.NONE -> Unit
                             }
-                        }
-                    }
-                }
-            } else {
-                // Phone Portrait: dedicated single-column layouts for Cover, Lyrics, and Queue.
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    when (activePanel) {
-                        AudioSidePanel.NONE -> {
-                            Spacer(Modifier.weight(0.5f))
-                            MainCoverAndControls(
-                                state = state,
-                                track = track,
-                                coverSize = minOf(screenWidth - 56.dp, screenHeight * 0.36f).coerceIn(190.dp, 320.dp),
-                                darkTheme = darkTheme,
-                                accent = accent,
-                                onTogglePlayPause = onTogglePlayPause,
-                                onPrevious = onPrevious,
-                                onNext = onNext,
-                                onSeek = onSeek,
-                                onVolumeChange = onVolumeChange,
-                                onToggleFavorite = { onToggleFavorite(track) }
-                            )
-                            Spacer(Modifier.weight(0.7f))
-                            PhonePlayerBottomBar(
-                                playbackMode = state.playbackMode,
-                                activePanel = activePanel,
-                                darkTheme = darkTheme,
-                                onCycleMode = {
-                                    val modes = NavidromePlaybackMode.entries
-                                    val next = modes[(modes.indexOf(state.playbackMode) + 1) % modes.size]
-                                    onSetPlaybackMode(next)
-                                },
-                                onOpenLyrics = { activePanel = AudioSidePanel.LYRICS },
-                                onOpenQueue = { activePanel = AudioSidePanel.QUEUE }
-                            )
-                        }
-                        AudioSidePanel.LYRICS -> {
-                            CompactNowPlayingHeader(
-                                track = track,
-                                coverFile = state.covers[track.coverId],
-                                isPlaying = state.isPlaying,
-                                onTogglePlayPause = onTogglePlayPause,
-                                onBackToCover = { activePanel = AudioSidePanel.NONE }
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            SynchronizedLyricsPanel(
-                                state = state,
-                                darkTheme = darkTheme,
-                                onSeekToLyric = onSeekToLyric,
-                                onRetryLyrics = onRetryLyrics,
-                                modifier = Modifier.weight(1f).fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            CompactSeekRow(
-                                positionMs = state.positionMs,
-                                durationMs = state.durationMs,
-                                darkTheme = darkTheme,
-                                onSeek = onSeek
-                            )
-                        }
-                        AudioSidePanel.QUEUE -> {
-                            CompactNowPlayingHeader(
-                                track = track,
-                                coverFile = state.covers[track.coverId],
-                                isPlaying = state.isPlaying,
-                                onTogglePlayPause = onTogglePlayPause,
-                                onBackToCover = { activePanel = AudioSidePanel.NONE }
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            PlayQueuePanel(
-                                state = state,
-                                darkTheme = darkTheme,
-                                accent = accent,
-                                onSelectTrack = onSelectQueueTrack,
-                                onSetMode = onSetPlaybackMode,
-                                onRequestCover = onRequestCover,
-                                modifier = Modifier.weight(1f).fillMaxWidth()
-                            )
                         }
                     }
                 }
@@ -443,35 +553,67 @@ private fun PlayerOverlayTopBar(
         )
 
         val lyricsActive = activePanel == AudioSidePanel.LYRICS
+        val lyricsBg by animateColorAsState(
+            targetValue = if (lyricsActive) pillActiveBg else pillBg,
+            animationSpec = tween(220),
+            label = "lyricsPillBg"
+        )
+        val lyricsFg by animateColorAsState(
+            targetValue = if (lyricsActive) pillActiveFg else pillFg,
+            animationSpec = tween(220),
+            label = "lyricsPillFg"
+        )
+        val lyricsInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .size(38.dp)
+                .pressScale(lyricsInteraction)
                 .clip(RoundedCornerShape(11.dp))
-                .background(if (lyricsActive) pillActiveBg else pillBg)
-                .clickable(onClick = onToggleLyrics),
+                .background(lyricsBg)
+                .clickable(
+                    interactionSource = lyricsInteraction,
+                    indication = LocalIndication.current,
+                    onClick = onToggleLyrics
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Outlined.ChatBubbleOutline,
                 contentDescription = stringResource(R.string.music_lyrics),
-                tint = if (lyricsActive) pillActiveFg else pillFg,
+                tint = lyricsFg,
                 modifier = Modifier.size(19.dp)
             )
         }
 
         val queueActive = activePanel == AudioSidePanel.QUEUE
+        val queueBg by animateColorAsState(
+            targetValue = if (queueActive) pillActiveBg else pillBg,
+            animationSpec = tween(220),
+            label = "queuePillBg"
+        )
+        val queueFg by animateColorAsState(
+            targetValue = if (queueActive) pillActiveFg else pillFg,
+            animationSpec = tween(220),
+            label = "queuePillFg"
+        )
+        val queueInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .size(38.dp)
+                .pressScale(queueInteraction)
                 .clip(RoundedCornerShape(11.dp))
-                .background(if (queueActive) pillActiveBg else pillBg)
-                .clickable(onClick = onToggleQueue),
+                .background(queueBg)
+                .clickable(
+                    interactionSource = queueInteraction,
+                    indication = LocalIndication.current,
+                    onClick = onToggleQueue
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
                 contentDescription = stringResource(R.string.music_queue),
-                tint = if (queueActive) pillActiveFg else pillFg,
+                tint = queueFg,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -523,12 +665,25 @@ private fun MainCoverAndControls(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Large shadowed rounded album cover matching QT screenshots 2 & 3.
+        // Large shadowed rounded album cover matching QT screenshots 2 & 3,
+        // subtly breathing when playing vs paused.
+        val coverScale by animateFloatAsState(
+            targetValue = if (state.isPlaying) 1f else 0.94f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            ),
+            label = "coverPlayScale"
+        )
         Box(
             modifier = Modifier
                 .size(coverSize)
+                .graphicsLayer {
+                    scaleX = coverScale
+                    scaleY = coverScale
+                }
                 .shadow(
-                    elevation = 20.dp,
+                    elevation = if (state.isPlaying) 22.dp else 12.dp,
                     shape = RoundedCornerShape(18.dp),
                     ambientColor = Color.Black.copy(alpha = 0.30f),
                     spotColor = Color.Black.copy(alpha = 0.35f)
@@ -825,6 +980,9 @@ private fun PhonePlayerBottomBar(
 ) {
     val fg = MaterialTheme.colorScheme.onBackground
     val pillBg = if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.56f)
+    val lyricsIx = remember { MutableInteractionSource() }
+    val modeIx = remember { MutableInteractionSource() }
+    val queueIx = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -832,9 +990,10 @@ private fun PhonePlayerBottomBar(
     ) {
         Row(
             modifier = Modifier
+                .pressScale(lyricsIx)
                 .clip(CircleShape)
                 .background(pillBg)
-                .clickable(onClick = onOpenLyrics)
+                .clickable(interactionSource = lyricsIx, indication = LocalIndication.current, onClick = onOpenLyrics)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -844,9 +1003,10 @@ private fun PhonePlayerBottomBar(
         }
         Row(
             modifier = Modifier
+                .pressScale(modeIx)
                 .clip(CircleShape)
                 .background(pillBg)
-                .clickable(onClick = onCycleMode)
+                .clickable(interactionSource = modeIx, indication = LocalIndication.current, onClick = onCycleMode)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -856,9 +1016,10 @@ private fun PhonePlayerBottomBar(
         }
         Row(
             modifier = Modifier
+                .pressScale(queueIx)
                 .clip(CircleShape)
                 .background(pillBg)
-                .clickable(onClick = onOpenQueue)
+                .clickable(interactionSource = queueIx, indication = LocalIndication.current, onClick = onOpenQueue)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -926,6 +1087,11 @@ private fun PlayQueuePanel(
         ) {
             itemsIndexed(state.queue, key = { idx, item -> "$idx-${item.id}" }) { index, item ->
                 val isCurrent = index == state.queueIndex
+                val rowBg by animateColorAsState(
+                    targetValue = if (isCurrent) fg.copy(alpha = if (darkTheme) 0.14f else 0.09f) else Color.Transparent,
+                    animationSpec = tween(220),
+                    label = "queueRowBg"
+                )
                 LaunchedEffect(item.coverId) {
                     if (item.coverId.isNotBlank() && !state.covers.containsKey(item.coverId)) {
                         onRequestCover(item.coverId)
@@ -935,7 +1101,7 @@ private fun PlayQueuePanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isCurrent) fg.copy(alpha = if (darkTheme) 0.14f else 0.09f) else Color.Transparent)
+                        .background(rowBg)
                         .clickable { onSelectTrack(index) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1033,18 +1199,28 @@ private fun PlayQueuePanel(
                     val selected = state.playbackMode == mode
                     val activeBg = if (darkTheme) Color.White else Color(0xFF1A1B20)
                     val activeFg = if (darkTheme) Color(0xFF141519) else Color.White
+                    val modeBg by animateColorAsState(
+                        targetValue = if (selected) activeBg else fg.copy(alpha = 0.07f),
+                        animationSpec = tween(200),
+                        label = "modeBtnBg"
+                    )
+                    val modeFg by animateColorAsState(
+                        targetValue = if (selected) activeFg else fg.copy(alpha = 0.78f),
+                        animationSpec = tween(200),
+                        label = "modeBtnFg"
+                    )
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(9.dp))
-                            .background(if (selected) activeBg else fg.copy(alpha = 0.07f))
+                            .background(modeBg)
                             .clickable { onSetMode(mode) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = playbackModeIcon(mode),
                             contentDescription = stringResource(playbackModeLabelRes(mode)),
-                            tint = if (selected) activeFg else fg.copy(alpha = 0.78f),
+                            tint = modeFg,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1056,79 +1232,139 @@ private fun PlayQueuePanel(
 
 /**
  * Synchronized & word-level karaoke lyrics view mirroring Screenshot 3 and QT `AudioLyrics`.
- * - Active line highlights boldly; timed cues animate word-by-word progress.
+ * - Smoothly auto-follows playback into the upper-third focal band (only user drags pause follow).
+ * - Active line pops with pure ink, larger scale, extra-bold weight, and subtle highlight glow;
+ *   inactive lines soften with distance-graduated opacity and real Gaussian blur (虚化).
  * - Tap any timed line to seek (preserves pause state, holds line within 300ms packet window).
- * - Manual scroll pauses auto-follow for 4.5s and shows "回到当前歌词".
+ * - Manual scroll unblurs all lines for readability and resumes following after 4.5s or button tap.
  */
 @Composable
 private fun SynchronizedLyricsPanel(
     state: NavidromeUiState,
     darkTheme: Boolean,
+    isWide: Boolean,
     onSeekToLyric: (Int) -> Unit,
     onRetryLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fg = MaterialTheme.colorScheme.onBackground
+    val activeInk = if (darkTheme) Color.White else Color(0xFF0E1016)
     val lyrics = state.lyrics
     val timed = state.lyricsState == NavidromeLyricsState.TIMED
     val listState = rememberLazyListState()
-    var browsing by remember { mutableStateOf(false) }
+    var browsing by remember(state.currentTrack?.id) { mutableStateOf(false) }
+    var manualScrollTick by remember { mutableIntStateOf(0) }
     var soughtLine by remember(state.currentTrack?.id) { mutableIntStateOf(-1) }
     var soughtTimeMs by remember(state.currentTrack?.id) { mutableLongStateOf(-1L) }
 
+    // Smoothly interpolate playback position between player ticks for crisp line & word-level sync.
+    var smoothPositionMs by remember(state.currentTrack?.id) { mutableLongStateOf(state.positionMs) }
+    LaunchedEffect(state.positionMs, state.isPlaying, state.buffering, timed) {
+        smoothPositionMs = state.positionMs
+        if (!timed || !state.isPlaying || state.buffering) return@LaunchedEffect
+        val basePos = state.positionMs
+        val baseReal = SystemClock.elapsedRealtime()
+        while (true) {
+            delay(50L)
+            val delta = (SystemClock.elapsedRealtime() - baseReal).coerceAtMost(550L)
+            val next = basePos + delta
+            smoothPositionMs = if (state.durationMs > 0L) next.coerceAtMost(state.durationMs) else next
+        }
+    }
+
     val holdSought = soughtLine >= 0 && soughtTimeMs >= 0L &&
-        state.positionMs in (soughtTimeMs - 300L) until soughtTimeMs
+        smoothPositionMs in (soughtTimeMs - 300L) until soughtTimeMs
     val activeLine = when {
         !timed -> -1
         holdSought -> soughtLine
-        else -> lyrics.lineAt(state.positionMs)
+        else -> lyrics.lineAt(smoothPositionMs)
     }
 
-    LaunchedEffect(state.positionMs, soughtLine, soughtTimeMs) {
-        if (soughtLine >= 0 && (state.positionMs >= soughtTimeMs + 50L || state.positionMs < soughtTimeMs - 300L)) {
+    LaunchedEffect(smoothPositionMs, soughtLine, soughtTimeMs) {
+        if (soughtLine >= 0 && (smoothPositionMs >= soughtTimeMs + 50L || smoothPositionMs < soughtTimeMs - 300L)) {
             soughtLine = -1
             soughtTimeMs = -1L
         }
     }
 
-    // Track manual scrolling and resume following after 4.5 seconds of idle.
-    LaunchedEffect(listState.isScrollInProgress, timed) {
+    // Detect ONLY user manual input (touch drag / wheel), never programmatic animateScrollToItem.
+    val latestTimed by rememberUpdatedState(timed)
+    val userScrollDetector = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && latestTimed) {
+                    browsing = true
+                    manualScrollTick++
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(listState, timed) {
         if (!timed) {
             browsing = false
             return@LaunchedEffect
         }
-        if (listState.isScrollInProgress) {
-            browsing = true
-        } else if (browsing) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                browsing = true
+                manualScrollTick++
+            }
+        }
+    }
+    LaunchedEffect(browsing, manualScrollTick, listState.isScrollInProgress, timed) {
+        if (!timed) {
+            browsing = false
+            return@LaunchedEffect
+        }
+        if (browsing && !listState.isScrollInProgress) {
             delay(4_500L)
             browsing = false
         }
     }
 
-    // Smoothly scroll the active lyric into the upper-third focal band.
-    LaunchedEffect(activeLine, browsing, timed) {
-        if (timed && !browsing && activeLine >= 0) {
-            val targetIndex = (activeLine - 2).coerceAtLeast(0)
-            listState.animateScrollToItem(targetIndex)
+    // Smoothly auto-follow the active lyric into the upper-third focal band (mirrors QT focusY).
+    var didInitialFollow by remember(state.currentTrack?.id, timed, lyrics) { mutableStateOf(false) }
+    LaunchedEffect(activeLine, browsing, timed, lyrics) {
+        if (!timed || browsing || lyrics.lines.isEmpty()) return@LaunchedEffect
+        val targetIndex = activeLine.coerceIn(0, lyrics.lines.lastIndex)
+        if (!didInitialFollow) {
+            listState.scrollToItem(targetIndex, scrollOffset = 0)
+            didInitialFollow = true
+        } else {
+            listState.animateScrollToItem(targetIndex, scrollOffset = 0)
         }
     }
 
-    Box(modifier = modifier) {
+    val fontSize = if (isWide) 30.sp else 25.sp
+    val lineHeight = if (isWide) 42.sp else 35.sp
+
+    BoxWithConstraints(modifier = modifier) {
+        val viewportHeight = maxHeight
+        val topFocusPad = if (timed) (viewportHeight * 0.28f).coerceIn(56.dp, 220.dp) else 20.dp
+        val bottomFocusPad = if (timed) (viewportHeight - topFocusPad).coerceAtLeast(140.dp) else 80.dp
+
         if (state.lyricsState == NavidromeLyricsState.TIMED || state.lyricsState == NavidromeLyricsState.PLAIN) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = 64.dp, bottom = 120.dp, start = 8.dp, end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(
+                    top = topFocusPad,
+                    bottom = bottomFocusPad,
+                    start = 8.dp,
+                    end = 8.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (timed) 10.dp else 6.dp),
                 modifier = Modifier
                     .fillMaxSize()
+                    .nestedScroll(userScrollDetector)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.14f to Color.Black,
-                                0.86f to Color.Black,
+                                0.16f to Color.Black,
+                                0.82f to Color.Black,
                                 1f to Color.Transparent
                             ),
                             blendMode = BlendMode.DstIn
@@ -1138,25 +1374,96 @@ private fun SynchronizedLyricsPanel(
                 itemsIndexed(lyrics.lines) { index, lineText ->
                     val isActive = timed && index == activeLine
                     val interactive = timed && lineText.isNotEmpty()
+                    val focusIndex = if (activeLine >= 0) activeLine else 0
+                    val distance = kotlin.math.abs(index - focusIndex)
+                    val shouldBlur = timed && !browsing && !isActive
+
                     val targetAlpha = when {
                         isActive -> 1f
-                        !timed || browsing -> 0.80f
-                        index < activeLine -> 0.36f
-                        else -> 0.54f
+                        !timed || browsing -> 0.84f
+                        activeLine < 0 -> when (distance) {
+                            0 -> 0.54f
+                            1 -> 0.38f
+                            else -> 0.22f
+                        }
+                        index < activeLine -> when (distance) {
+                            1 -> 0.26f
+                            2 -> 0.18f
+                            else -> 0.12f
+                        }
+                        else -> when (distance) {
+                            1 -> 0.42f
+                            2 -> 0.28f
+                            else -> 0.16f
+                        }
                     }
-                    val alpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
+                    val targetScale = when {
+                        isActive -> 1.04f
+                        !timed || browsing -> 0.98f
+                        distance == 1 -> 0.91f
+                        else -> 0.87f
+                    }
+                    val targetBlur = when {
+                        !shouldBlur -> 0.dp
+                        distance <= 1 -> 1.8.dp
+                        distance == 2 -> 3.0.dp
+                        else -> 4.2.dp
+                    }
+
+                    val alpha by animateFloatAsState(
+                        targetValue = targetAlpha,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        label = "lyricAlpha"
+                    )
                     val scale by animateFloatAsState(
-                        targetValue = if (isActive || !timed) 1f else 0.95f,
-                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                        targetValue = targetScale,
+                        animationSpec = tween(340, easing = FastOutSlowInEasing),
                         label = "lyricScale"
                     )
-                    val sungLen = if (isActive) lyrics.sungLength(index, state.positionMs) else -1
+                    val blurRadius by animateDpAsState(
+                        targetValue = targetBlur,
+                        animationSpec = tween(320, easing = FastOutSlowInEasing),
+                        label = "lyricBlur"
+                    )
+                    val activePillBg by animateColorAsState(
+                        targetValue = if (isActive) {
+                            activeInk.copy(alpha = if (darkTheme) 0.11f else 0.06f)
+                        } else Color.Transparent,
+                        animationSpec = tween(280),
+                        label = "lyricActivePill"
+                    )
+
+                    val sungLen = if (isActive) lyrics.sungLength(index, smoothPositionMs) else -1
                     val displayed = lineText.ifEmpty { if (timed) "•••" else " " }
+
+                    // On Android < 12 where RenderEffect blur is unavailable, emulate soft defocus
+                    // with a diffused shadow on inactive lines; on active lines add a crisp glow.
+                    val textShadow = when {
+                        isActive -> Shadow(
+                            color = activeInk.copy(alpha = if (darkTheme) 0.34f else 0.12f),
+                            blurRadius = 16f
+                        )
+                        shouldBlur && Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Shadow(
+                            color = activeInk.copy(alpha = alpha * 0.65f),
+                            blurRadius = 12f
+                        )
+                        else -> null
+                    }
+                    val lyricTextStyle = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                        shadow = textShadow
+                    )
+                    val blurMod = if (blurRadius > 0.1.dp) {
+                        Modifier.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    } else Modifier
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(activePillBg)
                             .then(
                                 if (interactive) {
                                     Modifier.clickable {
@@ -1167,42 +1474,42 @@ private fun SynchronizedLyricsPanel(
                                     }
                                 } else Modifier
                             )
-                            .padding(horizontal = 12.dp, vertical = if (timed) 11.dp else 7.dp)
+                            .padding(horizontal = 14.dp, vertical = if (timed) 11.dp else 7.dp)
                     ) {
                         if (sungLen >= 0) {
                             val clamped = sungLen.coerceIn(0, displayed.length)
                             Text(
                                 text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = fg)) {
+                                    withStyle(SpanStyle(color = activeInk)) {
                                         append(displayed.substring(0, clamped))
                                     }
-                                    withStyle(SpanStyle(color = fg.copy(alpha = 0.45f))) {
+                                    withStyle(SpanStyle(color = activeInk.copy(alpha = 0.34f))) {
                                         append(displayed.substring(clamped))
                                     }
                                 },
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 34.sp
-                                ),
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                                }
+                                style = lyricTextStyle,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                    }
                             )
                         } else {
+                            val renderedAlpha = if (shouldBlur && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                alpha * 0.82f
+                            } else alpha
                             Text(
                                 text = displayed,
-                                color = fg.copy(alpha = alpha),
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 34.sp
-                                ),
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                                }
+                                color = activeInk.copy(alpha = renderedAlpha),
+                                style = lyricTextStyle,
+                                modifier = Modifier
+                                    .then(blurMod)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                    }
                             )
                         }
                     }
@@ -1211,8 +1518,8 @@ private fun SynchronizedLyricsPanel(
 
             AnimatedVisibility(
                 visible = browsing && timed,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(220)) + fadeIn(tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(180)) + fadeOut(tween(160)),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
             ) {
                 Button(
