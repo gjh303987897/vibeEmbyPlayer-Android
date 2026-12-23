@@ -11,7 +11,7 @@ import okhttp3.Headers
  */
 object EmbyAuth {
 
-    private const val CLIENT = "VibePlayer"
+    private const val CLIENT = "Vesper"
     private const val DEVICE = "Android"
     private const val DEVICE_ID = "vibe-player-android"
     private const val VERSION = "0.1.0"

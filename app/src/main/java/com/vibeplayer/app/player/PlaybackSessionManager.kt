@@ -22,7 +22,7 @@ class PlaybackSessionManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val session: MediaSession = MediaSession(context, "VibePlayer").apply {
+    val session: MediaSession = MediaSession(context, "Vesper").apply {
         setCallback(object : MediaSession.Callback() {
             override fun onPlay() = playerManager.play()
             override fun onPause() = playerManager.pause()
@@ -68,7 +68,7 @@ class PlaybackSessionManager @Inject constructor(
                 ) {
                     session.setMetadata(
                         MediaMetadata.Builder()
-                            .putString(MediaMetadata.METADATA_KEY_TITLE, if (state.privatePlayback) "VibePlayer" else state.title.orEmpty())
+                            .putString(MediaMetadata.METADATA_KEY_TITLE, if (state.privatePlayback) "Vesper" else state.title.orEmpty())
                             .putString(MediaMetadata.METADATA_KEY_ARTIST, if (state.privatePlayback) "" else state.subtitle.orEmpty())
                             .putLong(MediaMetadata.METADATA_KEY_DURATION, if (state.privatePlayback) 0L else state.durationMs)
                             .build()

@@ -246,7 +246,7 @@ class NavidromeClient @Inject constructor(
             builder.addQueryParameter("u", username)
             builder.addQueryParameter("s", salt)
             builder.addQueryParameter("t", token)
-            builder.addQueryParameter("c", "VibePlayer")
+            builder.addQueryParameter("c", "Vesper")
             builder.addQueryParameter("v", "1.16.1")
             builder.addQueryParameter("f", "json")
             return builder.build().toString()
