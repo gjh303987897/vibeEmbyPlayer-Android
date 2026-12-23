@@ -2,12 +2,17 @@ package com.vibeplayer.app.ui.navigation
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,7 +79,9 @@ enum class TopLevelDestination(
     Settings("settings", R.string.nav_settings, Icons.Outlined.Settings),
 }
 
-private enum class PageTransition { TAB, CONTENT, PLAYER }
+private enum class PageTransition { TAB, CONTENT, DETAILS, PLAYER }
+
+private val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 
 private val playerRoutes = setOf(
     Routes.PLAYER,
@@ -84,8 +91,9 @@ private val playerRoutes = setOf(
     Routes.LOCAL_PLAYER
 )
 
-private fun pageTransition(from: String?, to: String?): PageTransition = when {
+private fun pageTransition(from: String?, to: String?, popping: Boolean): PageTransition = when {
     playerRoutes.any { it == from || it == to } -> PageTransition.PLAYER
+    (!popping && to == Routes.DETAILS) || (popping && from == Routes.DETAILS) -> PageTransition.DETAILS
     TopLevelDestination.entries.any { it.route == from } &&
         TopLevelDestination.entries.any { it.route == to } -> PageTransition.TAB
     else -> PageTransition.CONTENT
@@ -171,9 +179,18 @@ fun VibePlayerNavHost(
             modifier = Modifier.padding(innerPadding),
             enterTransition = {
                 if (!pageTransitions) EnterTransition.None else when (
-                    pageTransition(initialState.destination.route, targetState.destination.route)
+                    pageTransition(initialState.destination.route, targetState.destination.route, popping = false)
                 ) {
                     PageTransition.TAB -> fadeIn(tween(durationMillis = 180, delayMillis = 60))
+                    PageTransition.DETAILS -> fadeIn(tween(durationMillis = 280, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            initialOffsetY = { (it * 0.07f).toInt() },
+                            animationSpec = tween(durationMillis = 340, easing = EmphasizedDecelerateEasing)
+                        ) +
+                        scaleIn(
+                            initialScale = 0.95f,
+                            animationSpec = tween(durationMillis = 340, easing = EmphasizedDecelerateEasing)
+                        )
                     PageTransition.CONTENT -> fadeIn(tween(220)) +
                         slideInHorizontally(
                             initialOffsetX = { it / 12 },
@@ -185,9 +202,14 @@ fun VibePlayerNavHost(
             },
             exitTransition = {
                 if (!pageTransitions) ExitTransition.None else when (
-                    pageTransition(initialState.destination.route, targetState.destination.route)
+                    pageTransition(initialState.destination.route, targetState.destination.route, popping = false)
                 ) {
                     PageTransition.TAB -> fadeOut(tween(90))
+                    PageTransition.DETAILS -> fadeOut(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                        )
                     PageTransition.CONTENT -> fadeOut(tween(160)) +
                         slideOutHorizontally(
                             targetOffsetX = { -it / 28 },
@@ -198,9 +220,14 @@ fun VibePlayerNavHost(
             },
             popEnterTransition = {
                 if (!pageTransitions) EnterTransition.None else when (
-                    pageTransition(initialState.destination.route, targetState.destination.route)
+                    pageTransition(initialState.destination.route, targetState.destination.route, popping = true)
                 ) {
                     PageTransition.TAB -> fadeIn(tween(durationMillis = 180, delayMillis = 60))
+                    PageTransition.DETAILS -> fadeIn(tween(durationMillis = 260, easing = FastOutSlowInEasing)) +
+                        scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = tween(durationMillis = 320, easing = EmphasizedDecelerateEasing)
+                        )
                     PageTransition.CONTENT -> fadeIn(tween(220)) +
                         slideInHorizontally(
                             initialOffsetX = { -it / 28 },
@@ -211,9 +238,18 @@ fun VibePlayerNavHost(
             },
             popExitTransition = {
                 if (!pageTransitions) ExitTransition.None else when (
-                    pageTransition(initialState.destination.route, targetState.destination.route)
+                    pageTransition(initialState.destination.route, targetState.destination.route, popping = true)
                 ) {
                     PageTransition.TAB -> fadeOut(tween(90))
+                    PageTransition.DETAILS -> fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(
+                            targetOffsetY = { (it * 0.08f).toInt() },
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                        ) +
+                        scaleOut(
+                            targetScale = 0.95f,
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                        )
                     PageTransition.CONTENT -> fadeOut(tween(160)) +
                         slideOutHorizontally(
                             targetOffsetX = { it / 12 },
