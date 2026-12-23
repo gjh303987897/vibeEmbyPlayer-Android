@@ -55,10 +55,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -445,11 +449,28 @@ private fun DetailHeroHeader(
     var overviewTruncated by remember(overviewText) { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Edge-to-edge top backdrop with smooth multi-stop fade into the tinted background.
+        // Edge-to-edge top backdrop alpha-masked to 0% at its bottom edge so it dissolves
+        // seamlessly into the continuous page background gradient with zero horizontal seam.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(backdropMinHeight)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black,
+                            0.46f to Color.Black,
+                            0.64f to Color.Black.copy(alpha = 0.84f),
+                            0.79f to Color.Black.copy(alpha = 0.44f),
+                            0.91f to Color.Black.copy(alpha = 0.13f),
+                            0.97f to Color.Black.copy(alpha = 0.02f),
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
         ) {
             if (backdropUrl.isNotBlank()) {
                 AsyncImage(
@@ -494,9 +515,8 @@ private fun DetailHeroHeader(
                     .background(
                         Brush.verticalGradient(
                             0f to Color(0x880C0D11),
-                            0.32f to Color.Transparent,
-                            0.62f to pageTint.copy(alpha = 0.52f),
-                            1f to pageTint
+                            0.34f to Color.Transparent,
+                            1f to Color.Transparent
                         )
                     )
             )
@@ -507,8 +527,8 @@ private fun DetailHeroHeader(
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
-                                0f to pageTint.copy(alpha = 0.84f),
-                                0.45f to pageTint.copy(alpha = 0.35f),
+                                0f to pageTint.copy(alpha = 0.78f),
+                                0.45f to pageTint.copy(alpha = 0.30f),
                                 1f to Color.Transparent
                             )
                         )

@@ -71,7 +71,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -184,10 +183,6 @@ private fun TrendyMediaHome(
         animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
         label = "homeRightTint"
     )
-    val edgeOverlayAlpha = if (darkTheme) 0.68f else 0.20f
-    val edgeLeft = lerp(leftTint, themeBg, edgeOverlayAlpha)
-    val edgeCenter = lerp(centerTint, themeBg, edgeOverlayAlpha)
-    val edgeRight = lerp(rightTint, themeBg, edgeOverlayAlpha)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(themeBg)) {
         val isCompactWidth = maxWidth < 600.dp
@@ -221,9 +216,9 @@ private fun TrendyMediaHome(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to themeBg.copy(alpha = edgeOverlayAlpha),
-                        0.45f to themeBg.copy(alpha = if (darkTheme) 0.72f else 0.34f),
-                        0.76f to themeBg.copy(alpha = if (darkTheme) 0.88f else 0.72f),
+                        0f to themeBg.copy(alpha = if (darkTheme) 0.56f else 0.18f),
+                        0.42f to themeBg.copy(alpha = if (darkTheme) 0.68f else 0.34f),
+                        0.74f to themeBg.copy(alpha = if (darkTheme) 0.86f else 0.70f),
                         1f to themeBg
                     )
                 )
@@ -248,9 +243,6 @@ private fun TrendyMediaHome(
                         isCompactWidth = isCompactWidth,
                         darkTheme = darkTheme,
                         leftTint = leftTint,
-                        edgeLeft = edgeLeft,
-                        edgeCenter = edgeCenter,
-                        edgeRight = edgeRight,
                         onActiveIndexChanged = { activeHeroIndex = it },
                         onPaletteSampled = { url, tones -> tonesByUrl[url] = tones },
                         onOpenDetails = onOpenDetails
@@ -468,9 +460,6 @@ private fun TrendyHeroSection(
     isCompactWidth: Boolean,
     darkTheme: Boolean,
     leftTint: Color,
-    edgeLeft: Color,
-    edgeCenter: Color,
-    edgeRight: Color,
     onActiveIndexChanged: (Int) -> Unit,
     onPaletteSampled: (String, PosterTones) -> Unit,
     onOpenDetails: (MediaItem) -> Unit
@@ -483,9 +472,9 @@ private fun TrendyHeroSection(
                 .height(heroHeight)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color(0xCC0C0D11),
-                        0.65f to Color(0x880C0D11),
-                        1f to edgeCenter
+                        0f to Color(0xAA0C0D11),
+                        0.60f to Color(0x440C0D11),
+                        1f to Color.Transparent
                     )
                 ),
             contentAlignment = Alignment.Center
@@ -540,119 +529,116 @@ private fun TrendyHeroSection(
     }
 
     Box(modifier = Modifier.fillMaxWidth().height(heroHeight)) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = count > 1
-        ) { page ->
-            val item = items.getOrNull(page) ?: return@HorizontalPager
-            val artworkUrl = heroArtworkUrl(item)
-            val distance = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                .absoluteValue.coerceIn(0f, 1f)
-            val settled = 1f - distance
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() }
-                    ) { onOpenDetails(item) }
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(artworkUrl.takeIf { it.isNotBlank() })
-                        .apply {
-                            if (item.imageToken.isNotBlank()) addHeader("X-Emby-Token", item.imageToken)
-                        }
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
-                    onSuccess = { success ->
-                        if (artworkUrl.isNotBlank() && PosterPaletteSampler.cached(artworkUrl) == null) {
-                            scope.launch {
-                                val tones = withContext(Dispatchers.Default) {
-                                    PosterPaletteSampler.sampleDrawable(artworkUrl, success.result.drawable)
-                                }
-                                if (tones != null) onPaletteSampled(artworkUrl, tones)
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val zoom = lerp(1.045f, 1f, settled)
-                            scaleX = zoom
-                            scaleY = zoom
-                            alpha = lerp(0.55f, 1f, settled)
-                        }
-                )
-            }
-        }
-
-        // 1. Horizontal left-to-right tinted readability scrim (matches QT Main.qml 5184–5192).
+        // Render artwork + readability scrims into an offscreen layer and alpha-mask the bottom
+        // edge to 0% alpha (BlendMode.DstIn), guaranteeing a mathematically zero-seam dissolve
+        // into the continuous 3-zone atmospheric wash behind the LazyColumn at every scroll offset.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0f to shadowTint.copy(alpha = if (isCompactWidth) 0.72f else 0.90f),
-                        0.45f to shadowTint.copy(alpha = if (isCompactWidth) 0.36f else 0.56f),
-                        0.92f to Color.Transparent
-                    )
-                )
-        )
-
-        // 2. Top-to-bottom readability scrim (clears floating pills + bottom caption).
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color(0x8A0C0D11),
-                        0.28f to Color(0x140C0D11),
-                        0.58f to shadowTint.copy(alpha = 0.42f),
-                        1f to shadowTint.copy(alpha = 0.76f)
-                    )
-                )
-        )
-
-        // 3. Bottom 3-zone atmospheric fade matching QT poster-fade.frag so the
-        //    hero artwork dissolves seamlessly into the horizontal wash below.
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(heroHeight * 0.44f)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to edgeLeft,
-                            0.5f to edgeCenter,
-                            1f to edgeRight
-                        )
-                    )
+                    drawContent()
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.35f to Color.Black.copy(alpha = 0.35f),
-                            0.78f to Color.Black.copy(alpha = 0.88f),
-                            1f to Color.Black
+                            0f to Color.Black,
+                            0.52f to Color.Black,
+                            0.66f to Color.Black.copy(alpha = 0.88f),
+                            0.79f to Color.Black.copy(alpha = 0.50f),
+                            0.90f to Color.Black.copy(alpha = 0.16f),
+                            0.96f to Color.Black.copy(alpha = 0.03f),
+                            1f to Color.Transparent
                         ),
                         blendMode = BlendMode.DstIn
                     )
                 }
-        )
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = count > 1
+            ) { page ->
+                val item = items.getOrNull(page) ?: return@HorizontalPager
+                val artworkUrl = heroArtworkUrl(item)
+                val distance = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                    .absoluteValue.coerceIn(0f, 1f)
+                val settled = 1f - distance
 
-        // Hero metadata & action overlay.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() }
+                        ) { onOpenDetails(item) }
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(artworkUrl.takeIf { it.isNotBlank() })
+                            .apply {
+                                if (item.imageToken.isNotBlank()) addHeader("X-Emby-Token", item.imageToken)
+                            }
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { success ->
+                            if (artworkUrl.isNotBlank() && PosterPaletteSampler.cached(artworkUrl) == null) {
+                                scope.launch {
+                                    val tones = withContext(Dispatchers.Default) {
+                                        PosterPaletteSampler.sampleDrawable(artworkUrl, success.result.drawable)
+                                    }
+                                    if (tones != null) onPaletteSampled(artworkUrl, tones)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val zoom = lerp(1.045f, 1f, settled)
+                                scaleX = zoom
+                                scaleY = zoom
+                                alpha = lerp(0.55f, 1f, settled)
+                            }
+                    )
+                }
+            }
+
+            // 1. Horizontal left-to-right tinted readability scrim (matches QT Main.qml 5184–5192).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to shadowTint.copy(alpha = if (isCompactWidth) 0.72f else 0.90f),
+                            0.45f to shadowTint.copy(alpha = if (isCompactWidth) 0.36f else 0.56f),
+                            0.92f to Color.Transparent
+                        )
+                    )
+            )
+
+            // 2. Top-to-bottom readability scrim (clears floating pills + caption area;
+            //    its bottom edge also dissolves cleanly via the parent DstIn mask).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0x880C0D11),
+                            0.28f to Color(0x140C0D11),
+                            0.58f to shadowTint.copy(alpha = 0.44f),
+                            1f to shadowTint.copy(alpha = 0.72f)
+                        )
+                    )
+            )
+        }
+
+        // Hero metadata & action overlay (kept outside the DstIn mask so text & buttons stay crisp).
         val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = gutter, vertical = 18.dp)
+                .padding(start = gutter, end = gutter, top = 16.dp, bottom = 22.dp)
         ) {
             Column(
                 modifier = Modifier.then(
