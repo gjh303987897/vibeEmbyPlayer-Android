@@ -5,19 +5,21 @@ import com.vibeplayer.app.model.PlayerLayout
 
 enum class VideoDecodeMode { HARDWARE, SOFTWARE }
 
-enum class PlayerMetric { CPU, GPU, FRAME_RATE, NETWORK_SPEED }
+enum class PlayerMetric { CPU, GPU, FRAME_RATE, NETWORK_SPEED, CACHED_DURATION }
 
 data class PlayerMetricVisibility(
     val cpu: Boolean = false,
     val gpu: Boolean = false,
     val frameRate: Boolean = false,
-    val networkSpeed: Boolean = false
+    val networkSpeed: Boolean = false,
+    val cachedDuration: Boolean = false
 ) {
     fun isEnabled(metric: PlayerMetric): Boolean = when (metric) {
         PlayerMetric.CPU -> cpu
         PlayerMetric.GPU -> gpu
         PlayerMetric.FRAME_RATE -> frameRate
         PlayerMetric.NETWORK_SPEED -> networkSpeed
+        PlayerMetric.CACHED_DURATION -> cachedDuration
     }
 }
 
@@ -33,7 +35,7 @@ data class PlayerPreferences(
     val autoPictureInPicture: Boolean = true
 ) {
     val showPerformance: Boolean get() = metrics.cpu || metrics.gpu
-    val showDiagnostics: Boolean get() = metrics.frameRate || metrics.networkSpeed
+    val showDiagnostics: Boolean get() = metrics.frameRate || metrics.networkSpeed || metrics.cachedDuration
 }
 
 val LONG_PRESS_SPEEDS = listOf(1.25f, 1.5f, 2f, 2.5f, 3f, 4f)

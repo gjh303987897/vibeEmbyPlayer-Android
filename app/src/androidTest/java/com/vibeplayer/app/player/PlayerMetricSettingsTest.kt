@@ -46,10 +46,20 @@ class PlayerMetricSettingsTest {
         val controls = mutableStateOf(true)
         val locked = mutableStateOf(false)
         val expected = mutableSetOf<PlayerMetric>()
-        val labels = mapOf(PlayerMetric.CPU to R.string.player_metric_cpu, PlayerMetric.GPU to R.string.player_metric_gpu,
-            PlayerMetric.FRAME_RATE to R.string.player_metric_fps, PlayerMetric.NETWORK_SPEED to R.string.player_metric_network)
-        val prefixes = mapOf(PlayerMetric.CPU to "CPU ", PlayerMetric.GPU to "GPU ",
-            PlayerMetric.FRAME_RATE to "FPS ", PlayerMetric.NETWORK_SPEED to "NET ")
+        val labels = mapOf(
+            PlayerMetric.CPU to R.string.player_metric_cpu,
+            PlayerMetric.GPU to R.string.player_metric_gpu,
+            PlayerMetric.FRAME_RATE to R.string.player_metric_fps,
+            PlayerMetric.NETWORK_SPEED to R.string.player_metric_network,
+            PlayerMetric.CACHED_DURATION to R.string.player_metric_buffer
+        )
+        val prefixes = mapOf(
+            PlayerMetric.CPU to "CPU ",
+            PlayerMetric.GPU to "GPU ",
+            PlayerMetric.FRAME_RATE to "FPS ",
+            PlayerMetric.NETWORK_SPEED to "NET ",
+            PlayerMetric.CACHED_DURATION to "BUF "
+        )
 
         fun verify() {
             compose.waitUntil(5_000) {

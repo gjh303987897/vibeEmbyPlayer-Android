@@ -22,4 +22,22 @@ class PlaybackDiagnosticsTest {
         assertEquals(50L, sampler.sample(5000, 100, 24f).networkBytesPerSecond)
         assertNull(sampler.sample(5000, 150, 24f).networkBytesPerSecond)
     }
+
+    @Test fun resolvesAndFormatsCachedDuration() {
+        val sampler = PlaybackDiagnosticSampler()
+        assertEquals(8_400L, sampler.sample(1000, null, null, 8_400L).cachedDurationMs)
+        assertNull(sampler.sample(2000, null, null, -5L).cachedDurationMs)
+        assertNull(sampler.sample(3000, null, null, null).cachedDurationMs)
+
+        assertEquals(3_200L, resolveCachedDurationMs(videoCachedMs = 3_200L, audioCachedMs = 5_000L))
+        assertEquals(4_000L, resolveCachedDurationMs(videoCachedMs = 4_000L, audioCachedMs = 0L))
+        assertEquals(2_500L, resolveCachedDurationMs(videoCachedMs = 0L, audioCachedMs = 2_500L))
+        assertEquals(0L, resolveCachedDurationMs(videoCachedMs = 0L, audioCachedMs = 0L))
+
+        assertEquals("0s", formatCachedDuration(0L))
+        assertEquals("13s", formatCachedDuration(12_800L))
+        assertEquals("1m 0s", formatCachedDuration(59_600L))
+        assertEquals("1m 15s", formatCachedDuration(75_200L))
+        assertEquals("2m 0s", formatCachedDuration(119_600L))
+    }
 }

@@ -24,7 +24,8 @@ class PlayerMetricPreferencesTest {
     }
 
     @Test fun `writing any individual flag never changes its siblings or other settings`() {
-        for (mask in 0..15) for ((index, metric) in PlayerMetric.entries.withIndex()) {
+        val totalMasks = 1 shl PlayerMetric.entries.size
+        for (mask in 0 until totalMasks) for ((index, metric) in PlayerMetric.entries.withIndex()) {
             val stored = mutablePreferencesOf(booleanPreferencesKey("unrelated_setting") to true)
             PlayerMetric.entries.forEachIndexed { bit, item -> stored.setPlayerMetricVisible(item, mask and (1 shl bit) != 0) }
             stored.setPlayerMetricVisible(metric, mask and (1 shl index) == 0)

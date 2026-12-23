@@ -55,6 +55,7 @@ import com.vibeplayer.app.player.PLAYBACK_SPEEDS
 import com.vibeplayer.app.player.PlayerPreferences
 import com.vibeplayer.app.player.PlayerMetric
 import com.vibeplayer.app.player.VideoDecodeMode
+import com.vibeplayer.app.player.formatCachedDuration
 import com.vibeplayer.app.model.PlayerLayout
 import com.vibeplayer.app.ui.components.bottomEdgeInsets
 import com.vibeplayer.app.ui.components.topEdgeInsets
@@ -252,6 +253,7 @@ fun BoxScope.PlayerSettings(
                                     PlayerMetric.GPU -> R.string.player_metric_gpu
                                     PlayerMetric.FRAME_RATE -> R.string.player_metric_fps
                                     PlayerMetric.NETWORK_SPEED -> R.string.player_metric_network
+                                    PlayerMetric.CACHED_DURATION -> R.string.player_metric_buffer
                                 })
                                 ListItem(
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -261,6 +263,7 @@ fun BoxScope.PlayerSettings(
                                         PlayerMetric.GPU -> R.string.player_metric_gpu_help
                                         PlayerMetric.FRAME_RATE -> R.string.player_metric_fps_help
                                         PlayerMetric.NETWORK_SPEED -> R.string.player_metric_network_help
+                                        PlayerMetric.CACHED_DURATION -> R.string.player_metric_buffer_help
                                     })) },
                                     trailingContent = { Switch(checked = preferences.metrics.isEnabled(metric),
                                         onCheckedChange = { viewModel.setMetricVisible(metric, it) },
@@ -317,6 +320,9 @@ internal fun PlayerPerformanceReadout(
         if (preferences.metrics.networkSpeed) {
             add("NET ${diagnostics.networkBytesPerSecond?.let(::formatNetworkSpeed) ?: "—"}")
         }
+        if (preferences.metrics.cachedDuration) {
+            add("BUF ${diagnostics.cachedDurationMs?.let(::formatCachedDuration) ?: "—"}")
+        }
     }
     if (labels.isEmpty()) return
     val readout = modifier.testTag("player-performance-readout")
@@ -329,7 +335,7 @@ internal fun PlayerPerformanceReadout(
         }
     }
     if (compact) Column(readout, content = { content() })
-    else Row(readout, horizontalArrangement = Arrangement.spacedBy(12.dp), content = { content() })
+    else Row(readout, horizontalArrangement = Arrangement.spacedBy(10.dp), content = { content() })
 }
 
 private fun formatNetworkSpeed(bytes: Long): String = when {

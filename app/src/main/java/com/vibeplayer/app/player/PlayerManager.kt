@@ -333,7 +333,8 @@ class PlayerManager @Inject constructor(
                 _preferences.value = preferences
                 preferencesReady.complete(Unit)
                 if (previous.metrics.frameRate != preferences.metrics.frameRate ||
-                    previous.metrics.networkSpeed != preferences.metrics.networkSpeed) {
+                    previous.metrics.networkSpeed != preferences.metrics.networkSpeed ||
+                    previous.metrics.cachedDuration != preferences.metrics.cachedDuration) {
                     stopDiagnostics()
                     updateDiagnosticsMonitoring()
                 }
@@ -1237,7 +1238,17 @@ class PlayerManager @Inject constructor(
                 } else null
                 val bytes = if (metrics.networkSpeed)
                     currentRequest?.networkByteCounter?.invoke() ?: httpProxy?.receivedBytes else null
-                _diagnostics.value = sampler.sample(android.os.SystemClock.elapsedRealtime(), bytes, fps)
+                val cachedMs = if (metrics.cachedDuration && prepared) {
+                    val videoMs = runCatching { player.videoCachedDuration }.getOrDefault(0L)
+                    val audioMs = runCatching { player.audioCachedDuration }.getOrDefault(0L)
+                    resolveCachedDurationMs(videoMs, audioMs)
+                } else null
+                _diagnostics.value = sampler.sample(
+                    android.os.SystemClock.elapsedRealtime(),
+                    bytes,
+                    fps,
+                    cachedMs
+                )
                 delay(1_000)
             }
         }

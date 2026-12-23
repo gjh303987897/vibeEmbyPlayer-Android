@@ -10,7 +10,8 @@ private val metricKeys = mapOf(
     PlayerMetric.CPU to booleanPreferencesKey("player_show_cpu"),
     PlayerMetric.GPU to booleanPreferencesKey("player_show_gpu"),
     PlayerMetric.FRAME_RATE to booleanPreferencesKey("player_show_fps"),
-    PlayerMetric.NETWORK_SPEED to booleanPreferencesKey("player_show_network_speed")
+    PlayerMetric.NETWORK_SPEED to booleanPreferencesKey("player_show_network_speed"),
+    PlayerMetric.CACHED_DURATION to booleanPreferencesKey("player_show_cached_duration")
 )
 private val legacyPerformance = booleanPreferencesKey("player_show_performance")
 private val legacyDiagnostics = booleanPreferencesKey("player_show_diagnostics")
@@ -23,7 +24,8 @@ internal fun readPlayerMetricVisibility(preferences: Preferences): PlayerMetricV
         cpu = read(PlayerMetric.CPU, legacyPerformance),
         gpu = read(PlayerMetric.GPU, legacyPerformance),
         frameRate = read(PlayerMetric.FRAME_RATE, legacyDiagnostics),
-        networkSpeed = read(PlayerMetric.NETWORK_SPEED, legacyDiagnostics)
+        networkSpeed = read(PlayerMetric.NETWORK_SPEED, legacyDiagnostics),
+        cachedDuration = preferences[metricKeys.getValue(PlayerMetric.CACHED_DURATION)] ?: false
     )
 }
 
